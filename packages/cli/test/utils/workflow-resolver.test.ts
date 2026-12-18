@@ -2,7 +2,7 @@
  * Unit tests for the workflow template resolver.
  *
  * Native resolution is offline (no fetch). Marketplace resolution is exercised
- * by stubbing `fetch` on the default Trellis marketplace URL.
+ * by stubbing `fetch` on an explicitly configured registry.
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -13,7 +13,9 @@ import {
   listWorkflowTemplates,
   resolveWorkflowTemplate,
 } from "../../src/utils/workflow-resolver.js";
-import { workflowMdTemplate } from "../../src/templates/trellis/index.js";
+import { workflowMdTemplate } from "../../src/templates/bscf/index.js";
+
+const registry = { source: "gh:example/workflows" };
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -65,7 +67,7 @@ describe("resolveWorkflowTemplate(marketplace)", () => {
       }),
     );
 
-    const resolved = await resolveWorkflowTemplate("tdd");
+    const resolved = await resolveWorkflowTemplate("tdd", registry);
     expect(resolved.id).toBe("tdd");
     expect(resolved.source).toBe("marketplace");
     expect(resolved.content).toBe(fakeContent);
@@ -85,17 +87,15 @@ describe("resolveWorkflowTemplate(marketplace)", () => {
     };
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () => new Response(JSON.stringify(index), { status: 200 }),
-      ),
+      vi.fn(async () => new Response(JSON.stringify(index), { status: 200 })),
     );
 
-    await expect(resolveWorkflowTemplate("does-not-exist")).rejects.toThrow(
-      WorkflowResolveError,
-    );
-    await expect(resolveWorkflowTemplate("does-not-exist")).rejects.toThrow(
-      /workflow template/i,
-    );
+    await expect(
+      resolveWorkflowTemplate("does-not-exist", registry),
+    ).rejects.toThrow(WorkflowResolveError);
+    await expect(
+      resolveWorkflowTemplate("does-not-exist", registry),
+    ).rejects.toThrow(/workflow template/i);
   });
 
   it("surfaces a workflow-specific error when the index cannot be reached", async () => {
@@ -104,7 +104,7 @@ describe("resolveWorkflowTemplate(marketplace)", () => {
       vi.fn(async () => new Response("", { status: 500 })),
     );
 
-    await expect(resolveWorkflowTemplate("tdd")).rejects.toThrow(
+    await expect(resolveWorkflowTemplate("tdd", registry)).rejects.toThrow(
       /workflow template index/i,
     );
   });
@@ -123,12 +123,10 @@ describe("resolveWorkflowTemplate(marketplace)", () => {
     };
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () => new Response(JSON.stringify(index), { status: 200 }),
-      ),
+      vi.fn(async () => new Response(JSON.stringify(index), { status: 200 })),
     );
 
-    await expect(resolveWorkflowTemplate("broken")).rejects.toThrow(
+    await expect(resolveWorkflowTemplate("broken", registry)).rejects.toThrow(
       /workflow\.md/,
     );
   });
@@ -147,12 +145,10 @@ describe("resolveWorkflowTemplate(marketplace)", () => {
     };
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () => new Response(JSON.stringify(index), { status: 200 }),
-      ),
+      vi.fn(async () => new Response(JSON.stringify(index), { status: 200 })),
     );
 
-    await expect(resolveWorkflowTemplate("escape")).rejects.toThrow(
+    await expect(resolveWorkflowTemplate("escape", registry)).rejects.toThrow(
       /marketplace root/,
     );
   });
@@ -165,7 +161,9 @@ describe("listWorkflowTemplates", () => {
       vi.fn(async () => new Response("", { status: 500 })),
     );
     const { templates, errorMessage } = await listWorkflowTemplates();
-    expect(errorMessage).toBeTruthy();
+    expect(errorMessage).toBeUndefined();
+    expect(fetch).not.toHaveBeenCalled();
+    expect(templates).toHaveLength(1);
     expect(templates[0].id).toBe(NATIVE_WORKFLOW_ID);
     expect(templates[0].source).toBe("bundled");
   });
@@ -196,12 +194,10 @@ describe("listWorkflowTemplates", () => {
     };
     vi.stubGlobal(
       "fetch",
-      vi.fn(
-        async () => new Response(JSON.stringify(index), { status: 200 }),
-      ),
+      vi.fn(async () => new Response(JSON.stringify(index), { status: 200 })),
     );
 
-    const { templates } = await listWorkflowTemplates();
+    const { templates } = await listWorkflowTemplates(registry);
     const ids = templates.map((t) => t.id);
     expect(ids).toContain(NATIVE_WORKFLOW_ID);
     expect(ids).toContain("tdd");

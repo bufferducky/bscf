@@ -2,7 +2,7 @@
  * Supervisor process: owns a single worker (claude or codex) and bridges
  * worker ↔ channel events.jsonl.
  *
- * Run as: `trellis channel __supervisor <channel> <worker> <config-path>`
+ * Run as: `bscf channel __supervisor <channel> <worker> <config-path>`
  *
  * Three concurrent loops:
  *   1. stdout reader  — parse worker stdout → adapter → append events
@@ -20,7 +20,7 @@ import type { Readable, Writable } from "node:stream";
 import {
   DEFAULT_INBOX_POLICY,
   type InboxPolicy,
-} from "@mindfoldhq/trellis-core/channel";
+} from "@baisui/bscf-core/channel";
 
 import { shouldUseSystemPromptFile } from "./adapters/claude.js";
 import type { CodexSandboxMode } from "./adapters/codex.js";
@@ -48,7 +48,7 @@ export interface SupervisorConfig {
    *  No "initial user prompt" — the worker stays idle until the first
    *  inbox `send --to <worker>` arrives. */
   systemPrompt: string;
-  /** Extra env vars (TRELLIS_HOOKS=0 etc. are added automatically). */
+  /** Extra env vars (BSCF_HOOKS=0 etc. are added automatically). */
   env?: Record<string, string>;
   /** Optional model override. */
   model?: string;
@@ -173,7 +173,7 @@ export function resolveProviderPath(
 }
 
 /**
- * Entry point invoked by `trellis channel __supervisor <channel> <worker> <config>`.
+ * Entry point invoked by `bscf channel __supervisor <channel> <worker> <config>`.
  */
 export async function runSupervisor(
   channelName: string,
@@ -182,8 +182,8 @@ export async function runSupervisor(
 ): Promise<void> {
   const config = readConfig(configPath);
 
-  // Self-pid file lets `trellis channel kill` find us.
-  const project = process.env.TRELLIS_CHANNEL_PROJECT;
+  // Self-pid file lets `bscf channel kill` find us.
+  const project = process.env.BSCF_CHANNEL_PROJECT;
   fs.writeFileSync(
     workerFile(channelName, workerName, "pid", project),
     String(process.pid),
@@ -223,9 +223,9 @@ export async function runSupervisor(
   const env: NodeJS.ProcessEnv = {
     ...process.env,
     ...config.env,
-    TRELLIS_HOOKS: "0",
-    TRELLIS_CHANNEL: channelName,
-    TRELLIS_CHANNEL_AS: workerName,
+    BSCF_HOOKS: "0",
+    BSCF_CHANNEL: channelName,
+    BSCF_CHANNEL_AS: workerName,
   };
 
   const logPath = workerFile(channelName, workerName, "log", project);
@@ -570,7 +570,7 @@ async function cleanup(channelName: string, workerName: string): Promise<void> {
           channelName,
           workerName,
           suffix,
-          process.env.TRELLIS_CHANNEL_PROJECT,
+          process.env.BSCF_CHANNEL_PROJECT,
         ),
       );
     } catch {

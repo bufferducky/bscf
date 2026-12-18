@@ -1,29 +1,29 @@
-<!-- TRELLIS:START -->
-# Trellis Instructions
+<!-- BSCF:START -->
+# BSCF Instructions
 
 These instructions are for AI assistants working in this project.
 
-This project is managed by Trellis. The working knowledge you need lives under `.trellis/`:
+This project is managed by BSCF. The working knowledge you need lives under `.bscf/`:
 
-- `.trellis/workflow.md` — development phases, when to create tasks, skill routing
-- `.trellis/spec/` — package- and layer-scoped coding guidelines (read before writing code in a given layer)
-- `.trellis/workspace/` — per-developer journals and session traces
-- `.trellis/tasks/` — active and archived tasks (PRDs, research, jsonl context)
+- `.bscf/workflow.md` — development phases, when to create tasks, skill routing
+- `.bscf/spec/` — package- and layer-scoped coding guidelines (read before writing code in a given layer)
+- `.bscf/workspace/` — per-developer journals and session traces
+- `.bscf/tasks/` — active and archived tasks (PRDs, research, jsonl context)
 
-If a Trellis command is available on your platform (e.g. `/trellis:finish-work`, `/trellis:continue`), prefer it over manual steps. Not every platform exposes every command.
+If a BSCF command is available on your platform (e.g. `/bscf:finish-work`, `/bscf:continue`), prefer it over manual steps. Not every platform exposes every command.
 
 If you're using Codex or another agent-capable tool, additional project-scoped helpers may live in:
-- `.agents/skills/` — reusable Trellis skills
+- `.agents/skills/` — reusable BSCF skills
 - `.codex/agents/` — optional custom subagents
 
-Managed by Trellis. Edits outside this block are preserved; edits inside may be overwritten by a future `trellis update`.
+Managed by BSCF. Edits outside this block are preserved; edits inside may be overwritten by a future `bscf update`.
 
-<!-- TRELLIS:END -->
+<!-- BSCF:END -->
 
 <!-- gitnexus:start -->
 # GitNexus — Code Intelligence
 
-This project is indexed by GitNexus as **Trellis** (14336 symbols, 20870 relationships, 300 execution flows). Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
+This project is indexed by GitNexus as `bscf`. Use the GitNexus MCP tools to understand code, assess impact, and navigate safely.
 
 > Index stale? Run `node .gitnexus/run.cjs analyze` from the project root — it auto-selects an available runner. No `.gitnexus/run.cjs` yet? `npx gitnexus analyze` (npm 11 crash → `npm i -g gitnexus`; #1939).
 
@@ -46,10 +46,10 @@ This project is indexed by GitNexus as **Trellis** (14336 symbols, 20870 relatio
 
 | Resource | Use for |
 |----------|---------|
-| `gitnexus://repo/Trellis/context` | Codebase overview, check index freshness |
-| `gitnexus://repo/Trellis/clusters` | All functional areas |
-| `gitnexus://repo/Trellis/processes` | All execution flows |
-| `gitnexus://repo/Trellis/process/{name}` | Step-by-step execution trace |
+| `gitnexus://repo/bscf/context` | Codebase overview, check index freshness |
+| `gitnexus://repo/bscf/clusters` | All functional areas |
+| `gitnexus://repo/bscf/processes` | All execution flows |
+| `gitnexus://repo/bscf/process/{name}` | Step-by-step execution trace |
 
 ## CLI
 

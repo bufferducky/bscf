@@ -1,10 +1,3 @@
-/**
- * Remote template fetcher for Trellis CLI
- *
- * Fetches spec templates from the official marketplace:
- * https://github.com/mindfold-ai/marketplace
- */
-
 import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
@@ -16,14 +9,9 @@ import { toPosix } from "./posix.js";
 // Constants
 // =============================================================================
 
-export const TEMPLATE_INDEX_URL =
-  "https://raw.githubusercontent.com/mindfold-ai/marketplace/main/index.json";
-
-const TEMPLATE_REPO = "gh:mindfold-ai/marketplace";
-
 /** Map template type to installation path */
 const INSTALL_PATHS: Record<string, string> = {
-  spec: ".trellis/spec",
+  spec: ".bscf/spec",
   skill: ".agents/skills",
   command: ".claude/commands",
   full: ".", // Entire project root
@@ -408,31 +396,6 @@ function withTimeout<T>(
 // Fetch Template Index
 // =============================================================================
 
-/**
- * Fetch available templates from the remote index
- * Returns empty array on network error or timeout (allows fallback to blank)
- *
- * @param indexUrl - URL to fetch index.json from (defaults to official marketplace)
- */
-export async function fetchTemplateIndex(
-  indexUrl?: string,
-): Promise<SpecTemplate[]> {
-  try {
-    const url = indexUrl ?? TEMPLATE_INDEX_URL;
-    const res = await fetch(url, {
-      signal: AbortSignal.timeout(TIMEOUTS.INDEX_FETCH_MS),
-    });
-    if (!res.ok) {
-      throw new Error(`HTTP ${res.status}`);
-    }
-    const index: TemplateIndex = (await res.json()) as TemplateIndex;
-    return index.templates;
-  } catch {
-    // Network error or timeout - return empty array, caller will fallback to blank
-    return [];
-  }
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null;
 }
@@ -723,7 +686,7 @@ async function cloneRegistryRef(
   registry: RegistrySource,
 ): Promise<GitCheckout> {
   const dir = await fs.promises.mkdtemp(
-    path.join(os.tmpdir(), "trellis-registry-"),
+    path.join(os.tmpdir(), "bscf-registry-"),
   );
   try {
     try {
@@ -851,17 +814,6 @@ async function probeRegistryIndexGit(
   }
 }
 
-/**
- * Find a template by ID from the index
- */
-export async function findTemplate(
-  templateId: string,
-  indexUrl?: string,
-): Promise<SpecTemplate | null> {
-  const templates = await fetchTemplateIndex(indexUrl);
-  return templates.find((t) => t.id === templateId) ?? null;
-}
-
 // =============================================================================
 // Download Template
 // =============================================================================
@@ -882,8 +834,7 @@ export function getInstallPath(cwd: string, templateType: string): string {
  * @param destDir - Destination directory
  * @param strategy - How to handle existing directory: skip, overwrite, or append
  * @param repoSource - Optional giget repo source override. When set, templatePath is
- *                     treated as relative to this repo. When not set, uses TEMPLATE_REPO.
- *                     Pass null to use templatePath as a full giget source directly.
+ *                     treated as relative to this repo. Otherwise templatePath is the full source.
  * @returns true if template was downloaded, false if skipped
  */
 export async function downloadWithStrategy(
@@ -892,12 +843,9 @@ export async function downloadWithStrategy(
   strategy: TemplateStrategy,
   repoSource?: string | null,
 ): Promise<boolean> {
-  // Build the giget download source
-  const gigetSource =
-    repoSource === null
-      ? templatePath // templatePath is already a full giget source
-      : `${repoSource ?? TEMPLATE_REPO}/${templatePath}`;
-
+  const gigetSource = repoSource
+    ? `${repoSource}/${templatePath}`
+    : templatePath;
   const exists = fs.existsSync(destDir);
 
   // skip: Directory exists, don't download
@@ -914,7 +862,7 @@ export async function downloadWithStrategy(
     // and millisecond resolution is not enough to keep two of them apart.
     // Two runs landing in the same millisecond share a directory, and the
     // first to finish cleaning up deletes the other's download mid-read.
-    const tempDir = path.join(os.tmpdir(), `trellis-template-${randomUUID()}`);
+    const tempDir = path.join(os.tmpdir(), `bscf-template-${randomUUID()}`);
     try {
       await withTimeout(
         downloadTemplate(gigetSource, {
@@ -947,7 +895,7 @@ export async function downloadWithStrategy(
     // and millisecond resolution is not enough to keep two of them apart.
     // Two runs landing in the same millisecond share a directory, and the
     // first to finish cleaning up deletes the other's download mid-read.
-    const tempDir = path.join(os.tmpdir(), `trellis-template-${randomUUID()}`);
+    const tempDir = path.join(os.tmpdir(), `bscf-template-${randomUUID()}`);
     try {
       await withTimeout(
         downloadTemplate(gigetSource, {
@@ -1128,8 +1076,7 @@ function resolveRegistryBackend(
  * @param templateId - Template ID from the index
  * @param strategy - How to handle existing directory
  * @param template - Optional pre-fetched SpecTemplate to avoid double-fetch
- * @param registry - Optional registry source (parsed). When set, uses the registry's
- *                   repo as the giget source instead of the default TEMPLATE_REPO.
+ * @param registry - Explicit registry source (parsed).
  * @returns Object with success status and message
  */
 export async function downloadTemplateById(
@@ -1141,39 +1088,42 @@ export async function downloadTemplateById(
   destDirOverride?: string,
   registryBackend?: RegistryBackend,
 ): Promise<{ success: boolean; message: string; skipped?: boolean }> {
-  // Use pre-fetched template or find from index
+  if (!registry) {
+    return {
+      success: false,
+      message: "A template registry is required. Use --registry <source>.",
+    };
+  }
+
+  // Reuse a template selected earlier, or resolve it in the configured registry.
   let resolved = template;
   let backend = registryBackend;
   if (!resolved) {
-    const indexUrl = registry ? `${registry.rawBaseUrl}/index.json` : undefined;
-    if (registry && indexUrl) {
-      // Use probe to distinguish "template not in index" from "registry unreachable"
-      const probeResult = await probeRegistryIndex(indexUrl, registry);
-      backend = probeResult.backend;
-      if (probeResult.error) {
-        return {
-          success: false,
-          message: probeResult.error.message,
-        };
-      }
-      if (probeResult.templates.length === 0 && !probeResult.isNotFound) {
-        return {
-          success: false,
-          message:
-            "Could not reach registry. Check your network connection and try again.",
-        };
-      }
-      if (probeResult.isNotFound) {
-        return {
-          success: false,
-          message:
-            "Registry has no index.json. Remove --template to use direct download mode.",
-        };
-      }
-      resolved = probeResult.templates.find((t) => t.id === templateId);
-    } else {
-      resolved = (await findTemplate(templateId, indexUrl)) ?? undefined;
+    const indexUrl = `${registry.rawBaseUrl}/index.json`;
+    // Use probe to distinguish "template not in index" from "registry unreachable"
+    const probeResult = await probeRegistryIndex(indexUrl, registry);
+    backend = probeResult.backend;
+    if (probeResult.error) {
+      return {
+        success: false,
+        message: probeResult.error.message,
+      };
     }
+    if (probeResult.templates.length === 0 && !probeResult.isNotFound) {
+      return {
+        success: false,
+        message:
+          "Could not reach registry. Check your network connection and try again.",
+      };
+    }
+    if (probeResult.isNotFound) {
+      return {
+        success: false,
+        message:
+          "Registry has no index.json. Remove --template to use direct download mode.",
+      };
+    }
+    resolved = probeResult.templates.find((t) => t.id === templateId);
   }
   if (!resolved) {
     return {
@@ -1204,25 +1154,15 @@ export async function downloadTemplateById(
 
   // Download template
   try {
-    if (registry) {
-      if (resolveRegistryBackend(registry, backend) === "git") {
-        await downloadGitRegistryPath(
-          registry,
-          resolved.path,
-          destDir,
-          strategy,
-        );
-      } else {
-        // Custom registry: build full giget source with ref at the end
-        // giget format: provider:user/repo/path#ref
-        const fullSource = `${registry.provider}:${registry.repo}/${resolved.path}#${registry.ref}`;
-        await withGigetHost(registry.host, () =>
-          downloadWithStrategy(fullSource, destDir, strategy, null),
-        );
-      }
+    if (resolveRegistryBackend(registry, backend) === "git") {
+      await downloadGitRegistryPath(registry, resolved.path, destDir, strategy);
     } else {
-      await downloadWithStrategy(resolved.path, destDir, strategy);
+      const fullSource = `${registry.provider}:${registry.repo}/${resolved.path}#${registry.ref}`;
+      await withGigetHost(registry.host, () =>
+        downloadWithStrategy(fullSource, destDir, strategy),
+      );
     }
+
     return {
       success: true,
       message: `Downloaded template "${templateId}" to ${destDir}`,
@@ -1363,14 +1303,14 @@ export function collectDirectoryFiles(
 
 /**
  * Download a direct registry spec into a temporary directory and return its
- * files as update-template entries under `.trellis/spec/**`.
+ * files as update-template entries under `.bscf/spec/**`.
  */
 export async function fetchRegistrySpecTemplates(
   registry: RegistrySource,
   registryBackend?: RegistryBackend,
 ): Promise<{ success: boolean; message?: string; files: Map<string, string> }> {
   const tempRoot = await fs.promises.mkdtemp(
-    path.join(os.tmpdir(), "trellis-registry-spec-"),
+    path.join(os.tmpdir(), "bscf-registry-spec-"),
   );
   try {
     const result = await downloadRegistryDirect(
@@ -1386,8 +1326,8 @@ export async function fetchRegistrySpecTemplates(
     return {
       success: true,
       files: collectDirectoryFiles(
-        path.join(tempRoot, ".trellis", "spec"),
-        ".trellis/spec",
+        path.join(tempRoot, ".bscf", "spec"),
+        ".bscf/spec",
       ),
     };
   } finally {

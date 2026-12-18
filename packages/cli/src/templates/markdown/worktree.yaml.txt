@@ -22,7 +22,7 @@ copy:
   # - .env
   # - .env.local
   # Workflow config
-  - .trellis/.developer
+  - .bscf/.developer
 
 #-------------------------------------------------------------------------------
 # Post-Create Hooks

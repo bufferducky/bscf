@@ -7,12 +7,12 @@
  *
  * Output paths:
  * - `.snow/skills/` — workflow + bundled skills (Claude Code Skills layout)
- * - `.snow/commands/trellis-*.json` — custom prompt slash commands (no trellis-start)
+ * - `.snow/commands/bscf-*.json` — custom prompt slash commands (no bscf-start)
  * - `.snow/agents/` — project sub-agents (auto-discovered by Snow; primary path)
  * - `.snow/hooks/` — inject hooks (session / user / beforeSubAgentStart)
  * - `.snow/SNOW.md` — operator guide
  *
- * Modern Snow does NOT ship `.snow/sub-agents.trellis.json` (legacy merge
+ * Modern Snow does NOT ship `.snow/sub-agents.bscf.json` (legacy merge
  * fragment for older hosts without project-agent discovery).
  *
  * hasHooks=true → filterCommands drops `start`; SessionStart injects context.
@@ -36,10 +36,10 @@ import {
 function buildSnowCommandJson(name: string, content: string): string {
   const description =
     name === "continue"
-      ? "Resume the current Trellis task at the right workflow phase."
+      ? "Resume the current BSCF task at the right workflow phase."
       : name === "finish-work"
-        ? "Wrap up the current Trellis session: archive tasks and record journal."
-        : `Trellis: ${name}`;
+        ? "Wrap up the current BSCF session: archive tasks and record journal."
+        : `BSCF: ${name}`;
 
   return (
     JSON.stringify(
@@ -65,14 +65,14 @@ function collectSnowStaticFiles(): Map<string, string> {
 }
 
 /**
- * The Snow CLI file set — written at init and diffed by `trellis update`.
+ * The Snow CLI file set — written at init and diffed by `bscf update`.
  */
 export function collectSnowTemplates(): Map<string, string> {
   const config = AI_TOOLS.snow;
   const ctx = config.templateContext;
   const files = new Map<string, string>();
 
-  // hasHooks=true → resolveAllAsSkills drops trellis-start.
+  // hasHooks=true → resolveAllAsSkills drops bscf-start.
   for (const [filePath, content] of collectSkillTemplates(
     ".snow/skills",
     resolveAllAsSkills(ctx),
@@ -84,7 +84,7 @@ export function collectSnowTemplates(): Map<string, string> {
   for (const cmd of resolveCommands(ctx)) {
     const body = replacePythonCommandLiterals(cmd.content);
     files.set(
-      `.snow/commands/trellis-${cmd.name}.json`,
+      `.snow/commands/bscf-${cmd.name}.json`,
       buildSnowCommandJson(cmd.name, body),
     );
   }

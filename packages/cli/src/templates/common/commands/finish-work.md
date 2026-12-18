@@ -5,7 +5,7 @@ Wrap up the current session: archive the active task (and any other completed-bu
 ## Step 1: Survey current state
 
 ```bash
-{{PYTHON_CMD}} ./.trellis/scripts/get_context.py --mode record
+{{PYTHON_CMD}} ./.bscf/scripts/get_context.py --mode record
 ```
 
 This prints:
@@ -24,7 +24,7 @@ Run:
 git status --porcelain
 ```
 
-Filter out paths under `.trellis/workspace/` and `.trellis/tasks/`. They are
+Filter out paths under `.bscf/workspace/` and `.bscf/tasks/`. They are
 local task and session files, separate from this task's code changes.
 
 For each remaining dirty path, decide whether it belongs to **the current task** or to **other parallel work** (e.g., another terminal window editing the same repo). Heuristics:
@@ -46,7 +46,7 @@ Then route:
 ## Step 3: Archive task(s)
 
 ```bash
-{{PYTHON_CMD}} ./.trellis/scripts/task.py archive <task-name> --no-commit
+{{PYTHON_CMD}} ./.bscf/scripts/task.py archive <task-name> --no-commit
 ```
 
 Archive the completed current task and any extra tasks the user confirmed.
@@ -57,7 +57,7 @@ If there is no active task and the user did not confirm any cleanup archives, sk
 ## Step 4: Record session journal
 
 ```bash
-{{PYTHON_CMD}} ./.trellis/scripts/add_session.py \
+{{PYTHON_CMD}} ./.bscf/scripts/add_session.py \
   --title "Session Title" \
   --commit "hash1,hash2" \
   --summary "Brief summary" \

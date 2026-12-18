@@ -40,13 +40,13 @@ describe("CONFIG_DIRS", () => {
 });
 
 describe("ALL_MANAGED_DIRS", () => {
-  it("starts with .trellis", () => {
-    expect(ALL_MANAGED_DIRS[0]).toBe(".trellis");
+  it("starts with .bscf", () => {
+    expect(ALL_MANAGED_DIRS[0]).toBe(".bscf");
   });
 
-  it("contains .trellis plus all managed dirs", () => {
+  it("contains .bscf plus all managed dirs", () => {
     expect(ALL_MANAGED_DIRS).toEqual([
-      ".trellis",
+      ".bscf",
       ...new Set(PLATFORM_MANAGED_DIRS),
     ]);
   });
@@ -71,13 +71,13 @@ describe("isManagedPath", () => {
     expect(isManagedPath(".codex/agents/check.toml")).toBe(true);
     expect(isManagedPath(".agent/workflows/start.md")).toBe(true);
     expect(isManagedPath(".kiro/skills/start/SKILL.md")).toBe(true);
-    expect(isManagedPath(".devin/workflows/trellis-start.md")).toBe(true);
+    expect(isManagedPath(".devin/workflows/bscf-start.md")).toBe(true);
     expect(isManagedPath(".github/prompts/start.prompt.md")).toBe(true);
     expect(isManagedPath(".github/copilot/hooks/session-start.py")).toBe(true);
-    expect(isManagedPath(".github/hooks/trellis.json")).toBe(true);
-    expect(isManagedPath(".pi/extensions/trellis/index.ts")).toBe(true);
-    expect(isManagedPath(".pi/prompts/trellis-continue.md")).toBe(true);
-    expect(isManagedPath(".dsh/skills/trellis-start/SKILL.md")).toBe(true);
+    expect(isManagedPath(".github/hooks/bscf.json")).toBe(true);
+    expect(isManagedPath(".pi/extensions/bscf/index.ts")).toBe(true);
+    expect(isManagedPath(".pi/prompts/bscf-continue.md")).toBe(true);
+    expect(isManagedPath(".dsh/skills/bscf-start/SKILL.md")).toBe(true);
   });
 
   // Positive: exact match (startsWith(d + "/") = false, === d = true)
@@ -93,19 +93,19 @@ describe("isManagedPath", () => {
     expect(isManagedPath(".github/prompts")).toBe(true);
     expect(isManagedPath(".github/hooks")).toBe(true);
     expect(isManagedPath(".dsh")).toBe(true);
-    expect(isManagedPath(".trellis")).toBe(true);
+    expect(isManagedPath(".bscf")).toBe(true);
   });
 
-  // Positive: .trellis hardcoded paths
-  it("matches .trellis sub-paths", () => {
-    expect(isManagedPath(".trellis/spec")).toBe(true);
-    expect(isManagedPath(".trellis/tasks/some-task")).toBe(true);
+  // Positive: .bscf hardcoded paths
+  it("matches .bscf sub-paths", () => {
+    expect(isManagedPath(".bscf/spec")).toBe(true);
+    expect(isManagedPath(".bscf/tasks/some-task")).toBe(true);
   });
 
   // Boundary: prefix-similar but NOT a sub-path (no / separator after name)
   it("rejects prefix-similar non-sub-paths", () => {
     expect(isManagedPath(".claude-backup")).toBe(false);
-    expect(isManagedPath(".trellis-old")).toBe(false);
+    expect(isManagedPath(".bscf-old")).toBe(false);
     expect(isManagedPath(".cursorignore")).toBe(false);
     expect(isManagedPath(".opencode-v2")).toBe(false);
     expect(isManagedPath(".agents/skills-backup")).toBe(false);
@@ -127,7 +127,7 @@ describe("isManagedPath", () => {
   // Boundary: path traversal
   it("rejects path traversal", () => {
     expect(isManagedPath("../.claude")).toBe(false);
-    expect(isManagedPath("../.trellis/spec")).toBe(false);
+    expect(isManagedPath("../.bscf/spec")).toBe(false);
   });
 
   // Boundary: unrelated directories
@@ -141,18 +141,18 @@ describe("isManagedPath", () => {
   // Windows path separator (bug fix verification)
   it("matches Windows-style backslash paths", () => {
     expect(isManagedPath(".claude\\commands\\foo.md")).toBe(true);
-    expect(isManagedPath(".trellis\\spec\\backend")).toBe(true);
+    expect(isManagedPath(".bscf\\spec\\backend")).toBe(true);
     expect(isManagedPath(".agents\\skills\\start\\SKILL.md")).toBe(true);
     expect(isManagedPath(".codex\\agents\\check.toml")).toBe(true);
     expect(isManagedPath(".agent\\workflows\\start.md")).toBe(true);
     expect(isManagedPath(".kiro\\skills\\start\\SKILL.md")).toBe(true);
-    expect(isManagedPath(".devin\\workflows\\trellis-start.md")).toBe(true);
+    expect(isManagedPath(".devin\\workflows\\bscf-start.md")).toBe(true);
     expect(isManagedPath(".github\\prompts\\start.prompt.md")).toBe(true);
     expect(isManagedPath(".github\\copilot\\hooks\\session-start.py")).toBe(
       true,
     );
-    expect(isManagedPath(".github\\hooks\\trellis.json")).toBe(true);
-    expect(isManagedPath(".pi\\extensions\\trellis\\index.ts")).toBe(true);
+    expect(isManagedPath(".github\\hooks\\bscf.json")).toBe(true);
+    expect(isManagedPath(".pi\\extensions\\bscf\\index.ts")).toBe(true);
   });
 
   // Mixed separators
@@ -172,8 +172,8 @@ describe("isManagedRootDir", () => {
     }
   });
 
-  it("matches .trellis", () => {
-    expect(isManagedRootDir(".trellis")).toBe(true);
+  it("matches .bscf", () => {
+    expect(isManagedRootDir(".bscf")).toBe(true);
   });
 
   it("matches shared agent skills layer", () => {
@@ -190,7 +190,7 @@ describe("isManagedRootDir", () => {
 
   it("rejects sub-paths (not a root dir)", () => {
     expect(isManagedRootDir(".claude/commands")).toBe(false);
-    expect(isManagedRootDir(".trellis/spec")).toBe(false);
+    expect(isManagedRootDir(".bscf/spec")).toBe(false);
   });
 
   it("rejects unrelated directories", () => {
@@ -317,7 +317,7 @@ describe("collectPlatformTemplates", () => {
     kilo: ".kilocode/skills",
     kiro: ".kiro/skills",
     // Gemini CLI 0.40+ reads `.agents/skills/` as a workspace alias.
-    // Trellis writes there (shared with Codex) so a single skill set serves
+    // BSCF writes there (shared with Codex) so a single skill set serves
     // both platforms — eliminates duplicate-skill warnings (issue #224).
     gemini: ".agents/skills",
     antigravity: ".agent/skills",
@@ -326,7 +326,7 @@ describe("collectPlatformTemplates", () => {
     codebuddy: ".codebuddy/skills",
     copilot: ".github/skills",
     droid: ".factory/skills",
-    // Pi discovers `.agents/skills/` natively; Trellis writes there (shared
+    // Pi discovers `.agents/skills/` natively; BSCF writes there (shared
     // with Codex/Gemini) instead of a private `.pi/skills/` copy (#447).
     pi: ".agents/skills",
     zcode: ".zcode/skills",
@@ -376,18 +376,18 @@ describe("collectPlatformTemplates", () => {
     for (const [id, skillRoot] of Object.entries(SKILL_ROOTS)) {
       const result = collectPlatformTemplates(id as AITool);
       expect(result, `${id} should have template tracking`).toBeInstanceOf(Map);
-      expect(result?.has(`${skillRoot}/trellis-meta/SKILL.md`)).toBe(true);
+      expect(result?.has(`${skillRoot}/bscf-meta/SKILL.md`)).toBe(true);
       expect(
         result?.has(
-          `${skillRoot}/trellis-meta/references/local-architecture/overview.md`,
+          `${skillRoot}/bscf-meta/references/local-architecture/overview.md`,
         ),
       ).toBe(true);
-      expect(result?.has(`${skillRoot}/trellis-spec-bootstrap/SKILL.md`)).toBe(
+      expect(result?.has(`${skillRoot}/bscf-spec-bootstrap/SKILL.md`)).toBe(
         true,
       );
       expect(
         result?.has(
-          `${skillRoot}/trellis-spec-bootstrap/references/spec-writing.md`,
+          `${skillRoot}/bscf-spec-bootstrap/references/spec-writing.md`,
         ),
       ).toBe(true);
     }
@@ -417,16 +417,16 @@ describe("collectPlatformTemplates", () => {
     expect(result?.has(".github/prompts/continue.prompt.md")).toBe(true);
     expect(result?.has(COPILOT_INSTRUCTIONS_PATH)).toBe(true);
     expect(result?.has(".github/copilot/hooks.json")).toBe(true);
-    expect(result?.has(".github/hooks/trellis.json")).toBe(true);
+    expect(result?.has(".github/hooks/bscf.json")).toBe(true);
   });
 
   it("pi collectTemplates includes prompts, agents, extension, and settings", () => {
     const result = collectPlatformTemplates("pi");
     expect(result).toBeInstanceOf(Map);
-    expect(result?.has(".pi/prompts/trellis-start.md")).toBe(true);
-    expect(result?.has(".pi/prompts/trellis-finish-work.md")).toBe(true);
-    expect(result?.has(".pi/agents/trellis-implement.md")).toBe(true);
-    expect(result?.has(".pi/extensions/trellis/index.ts")).toBe(true);
+    expect(result?.has(".pi/prompts/bscf-start.md")).toBe(true);
+    expect(result?.has(".pi/prompts/bscf-finish-work.md")).toBe(true);
+    expect(result?.has(".pi/agents/bscf-implement.md")).toBe(true);
+    expect(result?.has(".pi/extensions/bscf/index.ts")).toBe(true);
     expect(result?.has(".pi/settings.json")).toBe(true);
   });
 
@@ -438,19 +438,19 @@ describe("collectPlatformTemplates", () => {
         key.startsWith(".agents/skills/"),
       ),
     ).toBe(false);
-    expect(result?.has(".agents/skills/trellis-check/SKILL.md")).toBe(false);
-    expect(result?.has(".agents/skills/trellis-start/SKILL.md")).toBe(false);
-    expect(result?.has(".zcode/skills/trellis-start/SKILL.md")).toBe(false);
-    expect(result?.has(".zcode/skills/trellis-continue/SKILL.md")).toBe(false);
-    expect(result?.has(".zcode/skills/trellis-finish-work/SKILL.md")).toBe(
+    expect(result?.has(".agents/skills/bscf-check/SKILL.md")).toBe(false);
+    expect(result?.has(".agents/skills/bscf-start/SKILL.md")).toBe(false);
+    expect(result?.has(".zcode/skills/bscf-start/SKILL.md")).toBe(false);
+    expect(result?.has(".zcode/skills/bscf-continue/SKILL.md")).toBe(false);
+    expect(result?.has(".zcode/skills/bscf-finish-work/SKILL.md")).toBe(
       false,
     );
-    expect(result?.has(".zcode/skills/trellis-before-dev/SKILL.md")).toBe(true);
-    expect(result?.has(".zcode/skills/trellis-check/SKILL.md")).toBe(true);
-    expect(result?.has(".zcode/commands/trellis/start.md")).toBe(false);
-    expect(result?.has(".zcode/agents/trellis-implement.md")).toBe(true);
-    expect(result?.has(".zcode/agents/trellis-check.md")).toBe(true);
-    expect(result?.has(".zcode/agents/trellis-research.md")).toBe(true);
+    expect(result?.has(".zcode/skills/bscf-before-dev/SKILL.md")).toBe(true);
+    expect(result?.has(".zcode/skills/bscf-check/SKILL.md")).toBe(true);
+    expect(result?.has(".zcode/commands/bscf/start.md")).toBe(false);
+    expect(result?.has(".zcode/agents/bscf-implement.md")).toBe(true);
+    expect(result?.has(".zcode/agents/bscf-check.md")).toBe(true);
+    expect(result?.has(".zcode/agents/bscf-research.md")).toBe(true);
   });
 
   it("grok collectTemplates includes flat commands and .grok-owned skills", () => {
@@ -461,44 +461,44 @@ describe("collectPlatformTemplates", () => {
         key.startsWith(".agents/skills/"),
       ),
     ).toBe(false);
-    expect(result?.has(".grok/commands/trellis-start.md")).toBe(true);
-    expect(result?.has(".grok/commands/trellis-continue.md")).toBe(true);
-    expect(result?.has(".grok/commands/trellis/start.md")).toBe(false);
-    expect(result?.has(".grok/skills/trellis-check/SKILL.md")).toBe(true);
-    expect(result?.has(".grok/skills/trellis-before-dev/SKILL.md")).toBe(true);
-    expect(result?.has(".grok/agents/trellis-implement.md")).toBe(true);
-    expect(result?.has(".grok/agents/trellis-check.md")).toBe(true);
-    expect(result?.has(".grok/agents/trellis-research.md")).toBe(true);
+    expect(result?.has(".grok/commands/bscf-start.md")).toBe(true);
+    expect(result?.has(".grok/commands/bscf-continue.md")).toBe(true);
+    expect(result?.has(".grok/commands/bscf/start.md")).toBe(false);
+    expect(result?.has(".grok/skills/bscf-check/SKILL.md")).toBe(true);
+    expect(result?.has(".grok/skills/bscf-before-dev/SKILL.md")).toBe(true);
+    expect(result?.has(".grok/agents/bscf-implement.md")).toBe(true);
+    expect(result?.has(".grok/agents/bscf-check.md")).toBe(true);
+    expect(result?.has(".grok/agents/bscf-research.md")).toBe(true);
   });
 
   it("kimi collectTemplates includes shared skills and .kimi-code skills", () => {
     const result = collectPlatformTemplates("kimi");
     expect(result).toBeInstanceOf(Map);
     // Shared neutral skills
-    expect(result?.has(".agents/skills/trellis-check/SKILL.md")).toBe(true);
-    expect(result?.has(".agents/skills/trellis-before-dev/SKILL.md")).toBe(
+    expect(result?.has(".agents/skills/bscf-check/SKILL.md")).toBe(true);
+    expect(result?.has(".agents/skills/bscf-before-dev/SKILL.md")).toBe(
       true,
     );
-    expect(result?.has(".agents/skills/trellis-meta/SKILL.md")).toBe(true);
+    expect(result?.has(".agents/skills/bscf-meta/SKILL.md")).toBe(true);
     // Kimi-private entry points + agent prompts
-    expect(result?.has(".kimi-code/skills/trellis-start/SKILL.md")).toBe(true);
-    expect(result?.has(".kimi-code/skills/trellis-continue/SKILL.md")).toBe(
+    expect(result?.has(".kimi-code/skills/bscf-start/SKILL.md")).toBe(true);
+    expect(result?.has(".kimi-code/skills/bscf-continue/SKILL.md")).toBe(
       true,
     );
     expect(
-      result?.has(".kimi-code/skills/trellis-finish-work/SKILL.md"),
+      result?.has(".kimi-code/skills/bscf-finish-work/SKILL.md"),
     ).toBe(true);
     expect(
-      result?.has(".kimi-code/skills/trellis-implement/SKILL.md"),
+      result?.has(".kimi-code/skills/bscf-implement/SKILL.md"),
     ).toBe(true);
-    expect(result?.has(".kimi-code/skills/trellis-check/SKILL.md")).toBe(true);
+    expect(result?.has(".kimi-code/skills/bscf-check/SKILL.md")).toBe(true);
     expect(
-      result?.has(".kimi-code/skills/trellis-research/SKILL.md"),
+      result?.has(".kimi-code/skills/bscf-research/SKILL.md"),
     ).toBe(true);
     // Custom sub-agent definitions
-    expect(result?.has(".kimi-code/agents/trellis-implement.md")).toBe(true);
-    expect(result?.has(".kimi-code/agents/trellis-check.md")).toBe(true);
-    expect(result?.has(".kimi-code/agents/trellis-research.md")).toBe(true);
+    expect(result?.has(".kimi-code/agents/bscf-implement.md")).toBe(true);
+    expect(result?.has(".kimi-code/agents/bscf-check.md")).toBe(true);
+    expect(result?.has(".kimi-code/agents/bscf-research.md")).toBe(true);
     // No project-level hooks/settings for Kimi
     expect(
       [...(result?.keys() ?? [])].some((key) =>

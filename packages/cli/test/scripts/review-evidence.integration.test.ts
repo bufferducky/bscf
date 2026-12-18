@@ -10,7 +10,7 @@ import path from "node:path";
 
 import { createWorkflowStructure } from "../../src/configurators/workflow.js";
 
-const task = ".trellis/tasks/01-01-review";
+const task = ".bscf/tasks/01-01-review";
 const reviewDir = `${task}/validation/code-review`;
 const python = process.platform === "win32" ? "python" : "python3";
 
@@ -31,7 +31,7 @@ describe("task review evidence", () => {
     fs.mkdirSync(repo);
     git(repo, "init", "-q");
     git(repo, "config", "user.email", "test@example.com");
-    git(repo, "config", "user.name", "Trellis tests");
+    git(repo, "config", "user.name", "BSCF tests");
     fs.writeFileSync(path.join(repo, "code.txt"), "base\n");
     git(repo, "add", "code.txt");
     git(repo, "commit", "-qm", "Fixture");
@@ -56,7 +56,7 @@ describe("task review evidence", () => {
   function run(command: string, ...args: string[]): SpawnSyncReturns<string> {
     return spawnSync(
       python,
-      [".trellis/scripts/review_evidence.py", command, "--task", task, ...args],
+      [".bscf/scripts/review_evidence.py", command, "--task", task, ...args],
       { cwd: project, encoding: "utf8" },
     );
   }
@@ -105,7 +105,7 @@ describe("task review evidence", () => {
 
   beforeEach(async () => {
     tmp = fs.realpathSync(
-      fs.mkdtempSync(path.join(os.tmpdir(), "trellis-review-")),
+      fs.mkdtempSync(path.join(os.tmpdir(), "bscf-review-")),
     );
     fs.writeFileSync(path.join(tmp, "empty-excludes"), "");
     project = path.join(tmp, "primary");
@@ -157,9 +157,9 @@ describe("task review evidence", () => {
   });
 
   it("invalidates a pass when rules or the report change", () => {
-    const rule = path.join(project, ".trellis/spec/team-rule.md");
+    const rule = path.join(project, ".bscf/spec/team-rule.md");
     fs.writeFileSync(rule, "Existing quality rule\n");
-    capture("rules", "--gate", ".trellis/spec/team-rule.md");
+    capture("rules", "--gate", ".bscf/spec/team-rule.md");
     const report = writeReport("rules");
     checkExit(record("rules"), 0);
     fs.appendFileSync(rule, "New required scenario\n");
@@ -193,7 +193,7 @@ describe("task review evidence", () => {
   });
 
   it("refuses to reuse copied evidence in another task", () => {
-    const other = ".trellis/tasks/01-01-other";
+    const other = ".bscf/tasks/01-01-other";
     makeTask(other);
     capture("full");
     writeReport("full");
@@ -227,9 +227,9 @@ describe("task review evidence", () => {
   });
 
   it.skipIf(process.platform === "win32")(
-    "supports a shared Trellis directory",
+    "supports a shared BSCF directory",
     () => {
-      const workflow = path.join(project, ".trellis");
+      const workflow = path.join(project, ".bscf");
       const shared = path.join(tmp, "shared-workflow");
       fs.renameSync(workflow, shared);
       fs.symlinkSync(shared, workflow, "dir");
@@ -251,19 +251,19 @@ describe("task review evidence", () => {
     checkExit(
       spawnSync(
         python,
-        [".trellis/scripts/init_developer.py", "fixture"],
+        [".bscf/scripts/init_developer.py", "fixture"],
         options,
       ),
       0,
     );
     checkExit(
-      spawnSync(python, [".trellis/scripts/task.py", "archive", task], options),
+      spawnSync(python, [".bscf/scripts/task.py", "archive", task], options),
       0,
     );
     checkExit(
       spawnSync(
         python,
-        [".trellis/scripts/add_session.py", "--title", "Reviewed"],
+        [".bscf/scripts/add_session.py", "--title", "Reviewed"],
         options,
       ),
       0,
@@ -272,7 +272,7 @@ describe("task review evidence", () => {
     expect(fs.existsSync(path.join(project, task))).toBe(false);
     expect(
       fs.readFileSync(
-        path.join(project, ".trellis/workspace/fixture/journal-1.md"),
+        path.join(project, ".bscf/workspace/fixture/journal-1.md"),
         "utf8",
       ),
     ).toContain("Reviewed");

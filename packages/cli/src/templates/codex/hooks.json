@@ -13,7 +13,7 @@
     ],
     "SubagentStart": [
       {
-        "matcher": "^(?:trellis-implement|trellis-check|trellis-research)$",
+        "matcher": "^(?:bscf-implement|bscf-check|bscf-research)$",
         "hooks": [
           {
             "type": "command",

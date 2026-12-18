@@ -1,13 +1,13 @@
 import { describe, expect, it } from "vitest";
 import fs from "node:fs";
 import {
-  getTrellisTemplatePath,
+  getBscfTemplatePath,
   getClaudeTemplatePath,
   getOpenCodeTemplatePath,
   getPiTemplatePath,
   getPiSourcePath,
-  getTrellisSourcePath,
-  readTrellisFile,
+  getBscfSourcePath,
+  readBscfFile,
   readTemplate,
   readScript,
   readMarkdown,
@@ -18,8 +18,8 @@ import {
 // =============================================================================
 
 describe("template path functions", () => {
-  it("getTrellisTemplatePath returns existing directory", () => {
-    const p = getTrellisTemplatePath();
+  it("getBscfTemplatePath returns existing directory", () => {
+    const p = getBscfTemplatePath();
     expect(fs.existsSync(p)).toBe(true);
     expect(fs.statSync(p).isDirectory()).toBe(true);
   });
@@ -48,8 +48,8 @@ describe("template path functions", () => {
 // =============================================================================
 
 describe("deprecated source path aliases", () => {
-  it("getTrellisSourcePath equals getTrellisTemplatePath", () => {
-    expect(getTrellisSourcePath()).toBe(getTrellisTemplatePath());
+  it("getBscfSourcePath equals getBscfTemplatePath", () => {
+    expect(getBscfSourcePath()).toBe(getBscfTemplatePath());
   });
 
   it("getPiSourcePath equals getPiTemplatePath", () => {
@@ -58,25 +58,25 @@ describe("deprecated source path aliases", () => {
 });
 
 // =============================================================================
-// readTrellisFile — reads files from trellis template directory
+// readBscfFile — reads files from bscf template directory
 // =============================================================================
 
-describe("readTrellisFile", () => {
-  it("reads workflow.md from trellis templates", () => {
-    const content = readTrellisFile("workflow.md");
+describe("readBscfFile", () => {
+  it("reads workflow.md from bscf templates", () => {
+    const content = readBscfFile("workflow.md");
     expect(typeof content).toBe("string");
     expect(content.length).toBeGreaterThan(0);
     expect(content).toContain("#");
   });
 
   it("reads a script file", () => {
-    const content = readTrellisFile("scripts/task.py");
+    const content = readBscfFile("scripts/task.py");
     expect(typeof content).toBe("string");
     expect(content.length).toBeGreaterThan(0);
   });
 
   it("throws for nonexistent file", () => {
-    expect(() => readTrellisFile("nonexistent.txt")).toThrow();
+    expect(() => readBscfFile("nonexistent.txt")).toThrow();
   });
 });
 

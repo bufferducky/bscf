@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-"""Trellis per-turn breadcrumb hook (UserPromptSubmit / BeforeAgent equivalent).
+"""BSCF per-turn breadcrumb hook (UserPromptSubmit / BeforeAgent equivalent).
 
-Runs on every user prompt. Resolves the active task through Trellis'
+Runs on every user prompt. Resolves the active task through BSCF'
 session-aware active task resolver and emits a short <workflow-state>
 block reminding the main AI what task is active and its expected flow.
 
@@ -28,7 +28,7 @@ custom agent's ``hooks.userPromptSubmit`` and the IDE ``.kiro.hook``
 (Kiro adds hook stdout directly to the conversation context).
 
 Silent exit 0 case (no output):
-  - No .trellis/ directory found (not a Trellis project)
+  - No .bscf/ directory found (not a BSCF project)
 
 When a session points at a task directory whose task.json is missing, malformed,
 or missing a usable status, the hook emits a task_error breadcrumb instead of
@@ -71,24 +71,24 @@ from typing import Optional
 # Bootstrap notice for Codex while the session has no active task. Codex does not
 # get the full SessionStart overview; this short reminder points the main session
 # at the start skill once and leaves the per-turn state block compact.
-CODEX_NO_TASK_BOOTSTRAP_NOTICE = """<trellis-bootstrap>
-If you have not already loaded Trellis context this session, read the `trellis-start` skill once.
-</trellis-bootstrap>"""
+CODEX_NO_TASK_BOOTSTRAP_NOTICE = """<bscf-bootstrap>
+If you have not already loaded BSCF context this session, read the `bscf-start` skill once.
+</bscf-bootstrap>"""
 
 
 # ---------------------------------------------------------------------------
-# CWD-robust Trellis root discovery (fixes hook-path-robustness for this hook)
+# CWD-robust BSCF root discovery (fixes hook-path-robustness for this hook)
 # ---------------------------------------------------------------------------
 
-def find_trellis_root(start: Path) -> Optional[Path]:
-    """Walk up from start to find directory containing .trellis/.
+def find_bscf_root(start: Path) -> Optional[Path]:
+    """Walk up from start to find directory containing .bscf/.
 
     Handles CWD drift: subdirectory launches, monorepo packages, etc.
-    Returns None if no .trellis/ found (silent no-op).
+    Returns None if no .bscf/ found (silent no-op).
     """
     cur = start.resolve()
     while cur != cur.parent:
-        if (cur / ".trellis").is_dir():
+        if (cur / ".bscf").is_dir():
             return cur
         cur = cur.parent
     return None
@@ -150,7 +150,7 @@ def _detect_platform(input_data: dict) -> str | None:
 
 
 def _resolve_active_task(root: Path, input_data: dict):
-    scripts_dir = root / ".trellis" / "scripts"
+    scripts_dir = root / ".bscf" / "scripts"
     if str(scripts_dir) not in sys.path:
         sys.path.insert(0, str(scripts_dir))
     from common.active_task import resolve_active_task  # type: ignore[import-not-found]
@@ -215,7 +215,7 @@ def load_breadcrumbs(root: Path) -> dict[str, str]:
     in build_breadcrumb so users see the broken state and fix
     workflow.md, rather than the hook silently masking the issue.
     """
-    workflow = root / ".trellis" / "workflow.md"
+    workflow = root / ".bscf" / "workflow.md"
     if not workflow.is_file():
         return {}
     try:
@@ -232,33 +232,33 @@ def load_breadcrumbs(root: Path) -> dict[str, str]:
     return result
 
 
-def _read_trellis_config(root: Path) -> dict:
-    """Load .trellis/config.yaml via the bundled trellis_config helper.
+def _read_bscf_config(root: Path) -> dict:
+    """Load .bscf/config.yaml via the bundled bscf_config helper.
 
-    The helper lives in .trellis/scripts/common; the hook lives outside the
+    The helper lives in .bscf/scripts/common; the hook lives outside the
     scripts tree, so we extend sys.path before importing.
     """
-    scripts_dir = root / ".trellis" / "scripts"
+    scripts_dir = root / ".bscf" / "scripts"
     if str(scripts_dir) not in sys.path:
         sys.path.insert(0, str(scripts_dir))
     try:
-        from common.trellis_config import read_trellis_config  # type: ignore[import-not-found]
+        from common.bscf_config import read_bscf_config  # type: ignore[import-not-found]
     except Exception:
         return {}
     try:
-        return read_trellis_config(root)
+        return read_bscf_config(root)
     except Exception:
         return {}
 
 
-DEFAULT_PROMPT_INJECTION_SKIP_KEYWORD = "no-trellis"
+DEFAULT_PROMPT_INJECTION_SKIP_KEYWORD = "no-bscf"
 
 
 def _resolve_skip_keyword(config: dict) -> str:
-    """Read `prompt_injection.skip_keyword` from parsed .trellis/config.yaml.
+    """Read `prompt_injection.skip_keyword` from parsed .bscf/config.yaml.
 
     Mirrors `common.config.get_prompt_injection_config()`. Defaults to
-    "no-trellis"; "" disables the escape hatch entirely. A non-string value
+    "no-bscf"; "" disables the escape hatch entirely. A non-string value
     falls back to the default.
     """
     if isinstance(config, dict):
@@ -273,8 +273,8 @@ def _resolve_skip_keyword(config: dict) -> str:
 def prompt_has_skip_keyword(prompt: str, keyword: str) -> bool:
     """Case-insensitive, word-boundary match of `keyword` in `prompt`.
 
-    Hyphen counts as a word char so "no-trellisx" / "xno-trellis" /
-    "foo-no-trellis" don't match, but punctuation/whitespace boundaries do.
+    Hyphen counts as a word char so "no-bscfx" / "xno-bscf" /
+    "foo-no-bscf" don't match, but punctuation/whitespace boundaries do.
     Empty keyword never matches (disables the escape hatch).
     """
     if not keyword or not isinstance(prompt, str):
@@ -284,7 +284,7 @@ def prompt_has_skip_keyword(prompt: str, keyword: str) -> bool:
 
 
 def _resolve_codex_dispatch_mode(config: dict) -> str:
-    """Normalize `codex.dispatch_mode` from .trellis/config.yaml to "auto" or "inline".
+    """Normalize `codex.dispatch_mode` from .bscf/config.yaml to "auto" or "inline".
 
     Defaults to `auto`. The legacy `sub-agent` value is an alias for `auto`.
     Any other explicit value (including invalid ones) falls back to `inline`
@@ -309,8 +309,8 @@ def _resolve_codex_dispatch_mode(config: dict) -> str:
 def _codex_mode_banner(config: dict) -> str:
     """Emit a `<codex-mode>` banner for the additionalContext payload.
 
-    Reads `codex.dispatch_mode` from .trellis/config.yaml; defaults to
-    `auto`, which dispatches Trellis sub-agents using native Codex context
+    Reads `codex.dispatch_mode` from .bscf/config.yaml; defaults to
+    `auto`, which dispatches BSCF sub-agents using native Codex context
     injection with a child-side fallback. This does not rely on inherited
     parent transcripts: `fork_turns` remains caller-controlled, and
     fresh-history sub-agents still receive their explicit delegated task and
@@ -324,7 +324,7 @@ def _codex_mode_banner(config: dict) -> str:
     mode = _resolve_codex_dispatch_mode(config)
     if mode == "auto":
         meaning = (
-            "auto: implement/check work defaults to Trellis sub-agents; native Codex "
+            "auto: implement/check work defaults to BSCF sub-agents; native Codex "
             "context injection is preferred and child-side loading is the fallback. "
             "The main session still coordinates, clarifies, updates specs, commits, and finishes."
         )
@@ -418,7 +418,7 @@ def _load_hook_input() -> dict:
 
 
 def main() -> int:
-    if os.environ.get("TRELLIS_HOOKS") == "0" or os.environ.get("TRELLIS_DISABLE_HOOKS") == "1":
+    if os.environ.get("BSCF_HOOKS") == "0" or os.environ.get("BSCF_DISABLE_HOOKS") == "1":
         return 0
 
     data = _load_hook_input()
@@ -426,11 +426,11 @@ def main() -> int:
     cwd_str = data.get("cwd") or os.getcwd()
     cwd = Path(cwd_str)
 
-    root = find_trellis_root(cwd)
+    root = find_bscf_root(cwd)
     if root is None:
-        return 0  # not a Trellis project
+        return 0  # not a BSCF project
 
-    config = _read_trellis_config(root)
+    config = _read_bscf_config(root)
     if prompt_has_skip_keyword(data.get("prompt", ""), _resolve_skip_keyword(config)):
         return 0  # user opted out of the per-turn breadcrumb for this turn
 
@@ -439,7 +439,7 @@ def main() -> int:
     task = get_active_task(root, data)
     if task is None:
         # No active task — still emit a breadcrumb nudging AI toward
-        # trellis-brainstorm + task.py create when user describes real work.
+        # bscf-brainstorm + task.py create when user describes real work.
         no_task_key = resolve_breadcrumb_key("no_task", platform, config)
         breadcrumb = build_breadcrumb(
             None, "no_task", templates, breadcrumb_key=no_task_key

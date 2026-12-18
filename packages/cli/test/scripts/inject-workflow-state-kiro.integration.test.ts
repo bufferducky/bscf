@@ -19,7 +19,7 @@ import path from "node:path";
 
 const TEMPLATE_SCRIPTS = path.resolve(
   __dirname,
-  "../../src/templates/trellis/scripts",
+  "../../src/templates/bscf/scripts",
 );
 const SHARED_HOOKS = path.resolve(
   __dirname,
@@ -36,20 +36,20 @@ function hasPython(): boolean {
 }
 
 function setupRepo(tmp: string): void {
-  fs.mkdirSync(path.join(tmp, ".trellis", "scripts"), { recursive: true });
-  fs.cpSync(TEMPLATE_SCRIPTS, path.join(tmp, ".trellis", "scripts"), {
+  fs.mkdirSync(path.join(tmp, ".bscf", "scripts"), { recursive: true });
+  fs.cpSync(TEMPLATE_SCRIPTS, path.join(tmp, ".bscf", "scripts"), {
     recursive: true,
   });
   // workflow.md with a no_task breadcrumb so the body is deterministic.
   fs.writeFileSync(
-    path.join(tmp, ".trellis", "workflow.md"),
+    path.join(tmp, ".bscf", "workflow.md"),
     [
       "# Workflow",
       "",
       "## Phase Index",
       "",
       "[workflow-state:no_task]",
-      "No active task. Classify the turn before creating a Trellis task.",
+      "No active task. Classify the turn before creating a BSCF task.",
       "[/workflow-state:no_task]",
       "",
       "## Phase 1: Plan",
@@ -87,7 +87,7 @@ describeFn("Kiro hook output branch", () => {
   let tmp: string;
 
   beforeEach(() => {
-    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "trellis-kiro-hook-"));
+    tmp = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-kiro-hook-"));
     setupRepo(tmp);
   });
 

@@ -44,7 +44,7 @@ function shouldExclude(filename: string): boolean {
  *
  * Mirrors `preserveExistingClaudeStatusLine` (update.ts) exactly: parse →
  * assign (key lands at the END of the object) → stringify(null, 2) + "\n".
- * Byte-parity matters: `trellis update` re-derives the expected settings.json
+ * Byte-parity matters: `bscf update` re-derives the expected settings.json
  * via that preserve step, so any divergence (e.g. a different key position)
  * makes update flag a phantom settings.json change on every fresh opted-in
  * project.
@@ -98,11 +98,11 @@ function walkClaudeTemplateDir(): Map<string, string> {
 }
 
 /**
- * The Claude Code file set — written at init and diffed by `trellis update`.
+ * The Claude Code file set — written at init and diffed by `bscf update`.
  * - agents/, settings.json from the platform template directory
  * - hooks/ from shared-hooks/ (unified with other platforms)
- * - commands/trellis/ — start + finish-work as slash commands
- * - skills/trellis-{name}/SKILL.md — auto-triggered skills from `common/skills/`
+ * - commands/bscf/ — start + finish-work as slash commands
+ * - skills/bscf-{name}/SKILL.md — auto-triggered skills from `common/skills/`
  *
  * The opt-in statusline is deliberately absent — see `configureClaude`.
  */
@@ -111,7 +111,7 @@ export function collectClaudeTemplates(): Map<string, string> {
   const files = walkClaudeTemplateDir();
 
   for (const cmd of resolveCommands(ctx)) {
-    files.set(`.claude/commands/trellis/${cmd.name}.md`, cmd.content);
+    files.set(`.claude/commands/bscf/${cmd.name}.md`, cmd.content);
   }
   for (const [filePath, content] of collectSkillTemplates(
     ".claude/skills",
@@ -129,11 +129,11 @@ export function collectClaudeTemplates(): Map<string, string> {
 
 /**
  * Configure Claude Code by writing `collectClaudeTemplates`, plus the opt-in
- * statusline (`trellis init --with-statusline`) when requested.
+ * statusline (`bscf init --with-statusline`) when requested.
  *
  * The statusline is a post-processor over the map rather than part of it:
  * `collectTemplates` has no parameter for a per-init flag, and a statusline
- * entry there would make `trellis update` force-install the hook on every
+ * entry there would make `bscf update` force-install the hook on every
  * project that opted out (locked by regression.test.ts). It adds one file and
  * replaces one entry; it does not restate the file set.
  */

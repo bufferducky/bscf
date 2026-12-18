@@ -1,6 +1,6 @@
 /* global process */
 /**
- * Trellis Session Start Plugin
+ * BSCF Session Start Plugin
  *
  * Injects compact SessionStart context into the copy of the latest user
  * message that OpenCode sends to the model. Uses
@@ -8,7 +8,7 @@
  * stay untouched (issue #553).
  */
 
-import { TrellisContext, debugLog, isTrellisSubagent } from "../lib/trellis-context.js"
+import { BscfContext, debugLog, isBscfSubagent } from "../lib/bscf-context.js"
 import {
   MESSAGES_TRANSFORM_HOOK,
   platformInputFromMessages,
@@ -25,7 +25,7 @@ function stripFirstReplyNotice(context) {
 
 // OpenCode 1.2.x expects plugins to be factory functions (see inject-subagent-context.js comment).
 export default async ({ directory }) => {
-  const ctx = new TrellisContext(directory)
+  const ctx = new BscfContext(directory)
   debugLog("session", "Plugin loaded, directory:", directory)
 
   return {
@@ -36,13 +36,13 @@ export default async ({ directory }) => {
         const agent = platformInput?.agent || "unknown"
         debugLog("session", "messages.transform called, agent:", agent)
 
-        if (isTrellisSubagent(platformInput)) {
-          debugLog("session", "Skipping trellis subagent turn:", agent)
+        if (isBscfSubagent(platformInput)) {
+          debugLog("session", "Skipping bscf subagent turn:", agent)
           return
         }
 
-        if (process.env.TRELLIS_HOOKS === "0" || process.env.TRELLIS_DISABLE_HOOKS === "1") {
-          debugLog("session", "Skipping - TRELLIS_HOOKS disabled")
+        if (process.env.BSCF_HOOKS === "0" || process.env.BSCF_DISABLE_HOOKS === "1") {
+          debugLog("session", "Skipping - BSCF_HOOKS disabled")
           return
         }
 

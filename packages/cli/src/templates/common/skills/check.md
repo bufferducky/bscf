@@ -7,7 +7,7 @@ Verify task-owned changes against the requirements, project rules, and applicabl
 ## Step 1: Identify What Changed
 
 ```bash
-{{PYTHON_CMD}} ./.trellis/scripts/task.py current --source
+{{PYTHON_CMD}} ./.bscf/scripts/task.py current --source
 git diff --name-only HEAD
 git status
 ```
@@ -25,13 +25,13 @@ Read the current task artifacts in order:
 - `implement.md` if present
 
 ```bash
-python3 ./.trellis/scripts/get_context.py --mode packages
+python3 ./.bscf/scripts/get_context.py --mode packages
 ```
 
 For each changed package/layer, read the spec index and follow its **Quality Check** section:
 
 ```bash
-cat .trellis/spec/<package>/<layer>/index.md
+cat .bscf/spec/<package>/<layer>/index.md
 ```
 
 Read the specific guideline files referenced — the index is a pointer, not the goal.
@@ -43,7 +43,7 @@ within the task's scope when editing is authorized.
 
 For the final task review, capture evidence **before** running the final
 checks. See the **Review evidence** section in
-`.trellis/workflow.md`. If repairs change the evidence, capture a new run and
+`.bscf/workflow.md`. If repairs change the evidence, capture a new run and
 repeat the applicable checks. For a delegated check, the main session owns
 the final report and record.
 
@@ -65,7 +65,7 @@ the final report and record.
 
 ### Spec Sync
 
-- [ ] Does `.trellis/spec/` need updates? (new patterns, conventions, lessons learned)
+- [ ] Does `.bscf/spec/` need updates? (new patterns, conventions, lessons learned)
 
 > "If I fixed a bug or discovered something non-obvious, should I document it so future me won't hit the same issue?" → If YES, update the relevant spec doc.
 

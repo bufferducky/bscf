@@ -1,4 +1,6 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { fileURLToPath } from "node:url";
+import fs from "node:fs";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import {
   clearManifestCache,
   getAllMigrations,
@@ -10,9 +12,34 @@ import {
 } from "../../src/migrations/index.js";
 import { compareVersions } from "../../src/utils/compare-versions.js";
 
-// Clear manifest cache before each test to ensure clean state
+beforeEach(() => {
+  const readFileSync = fs.readFileSync;
+  const manifestUrl = new URL(
+    "../../src/migrations/manifests/0.1.0.json",
+    import.meta.url,
+  );
+  const manifestPath = fileURLToPath(manifestUrl);
+  vi.spyOn(fs, "readFileSync").mockImplementation(((
+    file: unknown,
+    ...args: unknown[]
+  ) => {
+    if (String(file) === manifestPath) {
+      return JSON.stringify({
+        version: "0.1.0",
+        breaking: true,
+        recommendMigrate: true,
+        migrations: [
+          { type: "rename", from: ".bscf/old.md", to: ".bscf/current.md" },
+        ],
+      });
+    }
+    return Reflect.apply(readFileSync, fs, [file, ...args]);
+  }) as typeof fs.readFileSync);
+});
+
 afterEach(() => {
   clearManifestCache();
+  vi.restoreAllMocks();
 });
 
 // =============================================================================
@@ -61,7 +88,9 @@ describe("getAllMigrations", () => {
   it("each migration has required type and from fields", () => {
     const migrations = getAllMigrations();
     for (const m of migrations) {
-      expect(["rename", "rename-dir", "delete", "safe-file-delete"]).toContain(m.type);
+      expect(["rename", "rename-dir", "delete", "safe-file-delete"]).toContain(
+        m.type,
+      );
       expect(typeof m.from).toBe("string");
       expect(m.from.length).toBeGreaterThan(0);
     }
@@ -85,7 +114,10 @@ describe("getAllMigrations", () => {
 
 describe("getMigrationsForVersion", () => {
   it("returns empty array when from === to", () => {
-    const migrations = getMigrationsForVersion("0.3.0-beta.16", "0.3.0-beta.16");
+    const migrations = getMigrationsForVersion(
+      "0.3.0-beta.16",
+      "0.3.0-beta.16",
+    );
     expect(migrations).toEqual([]);
   });
 
@@ -116,9 +148,8 @@ describe("getMigrationsForVersion", () => {
     expect(migrations).toEqual([]);
   });
 
-  it("returns beta.0 migrations for 0.2.x→0.3.0 stable upgrade", () => {
-    const migrations = getMigrationsForVersion("0.2.15", "0.3.0");
-    // Should include the beta.0 shell→python migrations (all renames, no deletes)
+  it("loads migrations within the selected BSCF version range", () => {
+    const migrations = getMigrationsForVersion("0.1.0-rc.1", "0.1.0");
     expect(migrations.length).toBeGreaterThan(0);
     const renames = migrations.filter((m) => m.type === "rename");
     const deletes = migrations.filter((m) => m.type === "delete");
@@ -198,8 +229,8 @@ describe("getMigrationMetadata", () => {
     expect(metadata.migrationGuides).toEqual([]);
   });
 
-  it("returns breaking=true for 0.2.x→0.3.0 upgrade", () => {
-    const metadata = getMigrationMetadata("0.2.15", "0.3.0");
+  it("returns breaking metadata for the simulated BSCF upgrade", () => {
+    const metadata = getMigrationMetadata("0.1.0-rc.1", "0.1.0");
     expect(metadata.breaking).toBe(true);
     expect(metadata.recommendMigrate).toBe(true);
   });

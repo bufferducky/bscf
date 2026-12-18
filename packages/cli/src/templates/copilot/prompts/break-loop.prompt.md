@@ -1,5 +1,5 @@
 ---
-description: "Trellis Copilot prompt: Break the Loop - Deep Bug Analysis"
+description: "BSCF Copilot prompt: Break the Loop - Deep Bug Analysis"
 ---
 
 # Break the Loop - Deep Bug Analysis
@@ -59,8 +59,8 @@ What broader problems does this bug reveal?
 
 Solidify insights into the system:
 
-- [ ] Update `.trellis/spec/guides/` thinking guides
-- [ ] Update `.trellis/spec/backend/` or `frontend/` docs
+- [ ] Update `.bscf/spec/guides/` thinking guides
+- [ ] Update `.bscf/spec/backend/` or `frontend/` docs
 - [ ] Create issue record (if applicable)
 - [ ] Create feature ticket for root fix
 - [ ] Update check commands if needed
@@ -122,7 +122,7 @@ Three levels of insight:
    - If it's a code reuse issue â†?update `code-reuse-thinking-guide.md`
    - If it's domain-specific â†?update `backend/*.md` or `frontend/*.md`
 
-2. **Sync templates** - After updating `.trellis/spec/`, sync to `src/templates/markdown/spec/`
+2. **Sync templates** - After updating `.bscf/spec/`, sync to `src/templates/markdown/spec/`
 
 3. **Commit the spec updates** - This is the primary output, not just the analysis text
 

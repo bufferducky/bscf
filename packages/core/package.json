@@ -1,7 +1,7 @@
 {
-  "name": "@mindfoldhq/trellis-core",
-  "version": "0.6.17",
-  "description": "Trellis core SDK — channel and task domain primitives consumed by the Trellis CLI and downstream Node services",
+  "name": "@baisui/bscf-core",
+  "version": "0.1.0",
+  "description": "BSCF core SDK \u2014 channel and task domain primitives consumed by the BSCF CLI and downstream Node services",
   "type": "module",
   "main": "./dist/index.js",
   "types": "./dist/index.d.ts",
@@ -34,7 +34,10 @@
     }
   },
   "files": [
-    "dist"
+    "dist",
+    "COPYRIGHT",
+    "README.md",
+    "LICENSE"
   ],
   "sideEffects": false,
   "publishConfig": {
@@ -49,10 +52,11 @@
     "test:watch": "vitest",
     "lint": "eslint src/ test/",
     "lint:fix": "eslint src/ test/ --fix",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "prepack": "node ../../scripts/copy-package-docs.mjs"
   },
   "keywords": [
-    "trellis",
+    "bscf",
     "channel",
     "sdk",
     "agent",
@@ -73,6 +77,6 @@
   },
   "repository": {
     "type": "git",
-    "url": "https://github.com/mindfold-ai/trellis.git"
+    "url": "https://github.com/bufferducky/bscf.git"
   }
 }

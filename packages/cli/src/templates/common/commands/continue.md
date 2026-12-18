@@ -1,13 +1,13 @@
 # Continue Current Task
 
-Resume work on the current task — pick up at the right phase/step in `.trellis/workflow.md`.
+Resume work on the current task — pick up at the right phase/step in `.bscf/workflow.md`.
 
 ---
 
 ## Step 1: Load Current Context
 
 ```bash
-{{PYTHON_CMD}} ./.trellis/scripts/get_context.py
+{{PYTHON_CMD}} ./.bscf/scripts/get_context.py
 ```
 
 Confirms: current task, git state, recent commits.
@@ -15,16 +15,16 @@ Confirms: current task, git state, recent commits.
 ## Step 2: Load the Phase Index
 
 ```bash
-{{PYTHON_CMD}} ./.trellis/scripts/get_context.py --mode phase
+{{PYTHON_CMD}} ./.bscf/scripts/get_context.py --mode phase
 ```
 
 Shows the Phase Index (Plan / Execute / Finish) with routing + skill mapping.
 
 ## Step 3: Decide Where You Are
 
-`get_context.py` shows the active task's `status` field. Route by `status` + artifact presence. This command replaces the user needing to remember the Trellis flow; it does not itself approve implementation.
+`get_context.py` shows the active task's `status` field. Route by `status` + artifact presence. This command replaces the user needing to remember the BSCF flow; it does not itself approve implementation.
 
-- `status=planning` + no `prd.md` → **1.1** (load `trellis-brainstorm`)
+- `status=planning` + no `prd.md` → **1.1** (load `bscf-brainstorm`)
 - `status=planning` + `prd.md` only → decide whether the task is lightweight or complex. Lightweight can move to **1.4** review; complex returns to **1.1** to add `design.md` + `implement.md`.
 - `status=planning` + complex artifacts complete + sub-agent jsonl not curated (empty, or only a legacy `_example` placeholder row) → **1.3**
 - `status=planning` + required artifacts complete + required jsonl curated or inline mode → **1.4** (ask for start review; only run `task.py start` after user confirms)
@@ -34,12 +34,12 @@ Shows the Phase Index (Plan / Execute / Finish) with routing + skill mapping.
 - `status=completed` (rare; usually archived immediately) → archive flow
 
 Before reusing a check, list the current task's repositories and run
-`{{PYTHON_CMD}} ./.trellis/scripts/review_evidence.py verify --task "<task-path>" --repo "<repo-path>"`.
+`{{PYTHON_CMD}} ./.bscf/scripts/review_evidence.py verify --task "<task-path>" --repo "<repo-path>"`.
 Repeat `--repo` for each affected repository. A missing, older-format,
 incremental, blocked, read-only, or stale result returns to **2.2**. Reconfirm
 task ownership and scope even when evidence is current.
 
-Phase rules (full detail in `.trellis/workflow.md`):
+Phase rules (full detail in `.bscf/workflow.md`):
 
 1. Run steps **in order** within a phase — `[required]` steps must not be skipped
 2. `[once]` steps are already done if the required output exists. `prd.md` alone can be enough only for lightweight tasks; complex tasks also need `design.md` and `implement.md`.
@@ -50,7 +50,7 @@ Phase rules (full detail in `.trellis/workflow.md`):
 Once you know which step to resume at:
 
 ```bash
-{{PYTHON_CMD}} ./.trellis/scripts/get_context.py --mode phase --step <X.X> --platform {{CLI_FLAG}}
+{{PYTHON_CMD}} ./.bscf/scripts/get_context.py --mode phase --step <X.X> --platform {{CLI_FLAG}}
 ```
 
 Follow the loaded instructions. After each `[required]` step completes, move to the next.
@@ -59,4 +59,4 @@ Follow the loaded instructions. After each `[required]` step completes, move to 
 
 ## Reference
 
-Full workflow and detailed phase steps live in `.trellis/workflow.md`. This command is only an entry point — the canonical guidance is there.
+Full workflow and detailed phase steps live in `.bscf/workflow.md`. This command is only an entry point — the canonical guidance is there.

@@ -66,7 +66,7 @@ interface PlatformFunctions {
 /**
  * Registry entry for a platform whose configuration is exactly "write these
  * files": `configure` is derived from `collectTemplates`, so the file set is
- * described once and `trellis init` and `trellis update` cannot disagree
+ * described once and `bscf init` and `bscf update` cannot disagree
  * about it.
  *
  * The three platforms that also do something a `Map<path, content>` cannot
@@ -125,14 +125,14 @@ export const PLATFORM_MANAGED_DIRS = PLATFORM_IDS.flatMap((id) =>
   getManagedPaths(id),
 );
 
-/** All directories managed by Trellis (including .trellis itself) */
-export const ALL_MANAGED_DIRS = [".trellis", ...new Set(PLATFORM_MANAGED_DIRS)];
+/** All directories managed by BSCF (including .bscf itself) */
+export const ALL_MANAGED_DIRS = [".bscf", ...new Set(PLATFORM_MANAGED_DIRS)];
 
 /**
- * Detect platforms from Trellis-owned templates, not native config directories.
+ * Detect platforms from BSCF-owned templates, not native config directories.
  *
- * A platform directory may predate Trellis. The template hash manifest records
- * only files Trellis actually wrote, while the platform template registry
+ * A platform directory may predate BSCF. The template hash manifest records
+ * only files BSCF actually wrote, while the platform template registry
  * supplies each platform's distinct file layout.
  */
 export function getConfiguredPlatforms(cwd: string): Set<AITool> {
@@ -152,17 +152,17 @@ export function getConfiguredPlatforms(cwd: string): Set<AITool> {
       platforms.add(id);
     }
   }
-  // Back-compat: Windsurf was renamed to Devin. Require Trellis ownership or
-  // a Trellis-namespaced workflow so a native Windsurf directory is not enough.
+  // Back-compat: Windsurf was renamed to Devin. Require BSCF ownership or
+  // a BSCF-namespaced workflow so a native Windsurf directory is not enough.
   const legacyWindsurfRoot = ".windsurf/workflows";
   const hasTrackedWindsurfTemplate = Object.keys(hashes).some((relativePath) =>
-    relativePath.startsWith(`${legacyWindsurfRoot}/trellis-`),
+    relativePath.startsWith(`${legacyWindsurfRoot}/bscf-`),
   );
   let hasLegacyWindsurfTemplate = false;
   try {
     hasLegacyWindsurfTemplate = fs
       .readdirSync(path.join(cwd, legacyWindsurfRoot))
-      .some((name) => name.startsWith("trellis-"));
+      .some((name) => name.startsWith("bscf-"));
   } catch {
     // Missing or unreadable legacy directory is not a configured platform.
   }
