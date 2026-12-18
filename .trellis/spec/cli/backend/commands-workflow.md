@@ -126,10 +126,14 @@ Runtime parser contract:
 
 Native source-of-truth contract:
 
-- `packages/cli/src/templates/trellis/workflow.md` is the source of truth for
-  native workflow.
-- If `marketplace/workflows/native/workflow.md` exists, tests must enforce byte
-  identity with the bundled native template.
+- `packages/cli/src/templates/trellis/workflow.md` contains the complete bscf
+  native workflow, including the team review and handoff steps. Init, update,
+  and explicit selection of `native` read the same file through
+  `workflowMdTemplate`. Update tracks the rendered template as a whole.
+- The pinned marketplace native workflow is the upstream reference. Tests
+  compare phase, step, and breadcrumb markers and verify the bscf review and
+  handoff instructions in the shipped template.
+- Marketplace-selected non-native workflows retain their user-managed ownership.
 
 ### 4. Validation & Error Matrix
 

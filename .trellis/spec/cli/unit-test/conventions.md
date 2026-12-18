@@ -24,6 +24,14 @@
 
 ## Test Isolation
 
+### Isolate Git's user-level excludes
+
+The CLI Vitest setup sets `core.excludesFile` to Node's platform null device
+using Git's process-scoped configuration. This keeps a developer's global
+ignore patterns from hiding fixture files such as `.trellis/tasks/`.
+Repository ignore rules still apply, including fixture `.gitignore` files.
+Keep this setup in Vitest so shell, IDE, and hook test runs use the same policy.
+
 ### Strip host-shell env vars at process start
 
 `test/setup.ts` is registered via `setupFiles` in `vitest.config.ts` and

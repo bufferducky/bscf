@@ -19,7 +19,7 @@ max_journal_lines: 2000
 #-------------------------------------------------------------------------------
 
 # Auto-commit behavior for session journal + task archive operations.
-# - true (default): scripts auto-stage and auto-commit journal / task changes
+# - true: scripts auto-stage and auto-commit journal / task changes
 #   after add_session.py / task.py archive runs.
 # - false: scripts do not touch git. Files (journal-*.md, task archive moves)
 #   are still written to disk; you decide whether to git add / commit.
@@ -30,7 +30,9 @@ max_journal_lines: 2000
 #
 # Accepts: true / false / yes / no / 1 / 0 / on / off (case-insensitive).
 #
-# session_auto_commit: true
+# New installations set this to false. Legacy configs that omit the key
+# retain the runtime fallback of true.
+session_auto_commit: false
 
 #-------------------------------------------------------------------------------
 # Task Lifecycle Hooks

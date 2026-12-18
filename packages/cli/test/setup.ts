@@ -1,3 +1,18 @@
+import { devNull } from "node:os";
+
+// Fixture repositories must see their own ignore rules even if the developer's
+// global excludes hide paths such as .trellis/. Keep other Git settings intact.
+const gitConfigCount = Number(process.env.GIT_CONFIG_COUNT ?? "0");
+const lastGitConfig = gitConfigCount - 1;
+if (
+  process.env[`GIT_CONFIG_KEY_${lastGitConfig}`] !== "core.excludesFile" ||
+  process.env[`GIT_CONFIG_VALUE_${lastGitConfig}`] !== devNull
+) {
+  process.env[`GIT_CONFIG_KEY_${gitConfigCount}`] = "core.excludesFile";
+  process.env[`GIT_CONFIG_VALUE_${gitConfigCount}`] = devNull;
+  process.env.GIT_CONFIG_COUNT = String(gitConfigCount + 1);
+}
+
 // Strip host-shell session env vars so the OpenCode / Trellis context
 // resolvers under test fall through to platform-input-derived keys
 // instead of picking up whatever the dev's terminal happens to export.

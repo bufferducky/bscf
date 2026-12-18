@@ -1,15 +1,20 @@
 # Code Quality Check
 
-Comprehensive quality verification for recently written code. Combines spec compliance, cross-layer safety, and pre-commit checks.
+Verify task-owned changes against the requirements, project rules, and applicable tests.
 
 ---
 
 ## Step 1: Identify What Changed
 
 ```bash
+{{PYTHON_CMD}} ./.trellis/scripts/task.py current --source
 git diff --name-only HEAD
 git status
 ```
+
+Use the current task or the one explicitly assigned. Confirm the base commit
+and relevant repositories, including related task commits, staged and unstaged
+changes, and new files. Preserve other work and honor read-only requests.
 
 ## Step 2: Read Task Artifacts and Applicable Specs
 
@@ -33,7 +38,14 @@ Read the specific guideline files referenced — the index is a pointer, not the
 
 ## Step 3: Run Project Checks
 
-Run the project's lint, type-check, and test commands. Fix any failures before proceeding.
+Run the project's lint, type-check, and test commands. Fix confirmed problems
+within the task's scope when editing is authorized.
+
+For the final task review, capture evidence **before** running the final
+checks. See the **Review evidence** section in
+`.trellis/workflow.md`. If repairs change the evidence, capture a new run and
+repeat the applicable checks. For a delegated check, the main session owns
+the final report and record.
 
 ## Step 4: Review Against Checklist
 
@@ -104,3 +116,11 @@ Report every violation you find. Then:
 - Design or judgment (naming a shared concept, moving a module boundary, changing a public interface, reassigning where behavior lives) → record the evidence and your recommendation, and stop. Do not rewrite it silently.
 
 If a fix would touch files outside the current task's scope, say so and stop instead of widening the change.
+
+## Step 7: Record the Review
+
+Save the task-local report with the inspected scope, findings, commands,
+results, and validation gaps. Record its status and scope using
+`review_evidence.py`. A full pass requires the final checks to pass and no
+open blockers or required validation gaps. Record blocked or read-only checks
+with their actual outcome so an older pass is not reused.

@@ -131,7 +131,7 @@ describe("trellis template constants", () => {
     expect(workflowMdTemplate).toContain("#");
   });
 
-  it("marketplace native workflow mirror matches the bundled workflow", () => {
+  it("preserves the phase, step, and breadcrumb markers of the marketplace native workflow", () => {
     const repoRoot = fs.existsSync(path.join(process.cwd(), "marketplace"))
       ? process.cwd()
       : path.resolve(process.cwd(), "../..");
@@ -139,7 +139,19 @@ describe("trellis template constants", () => {
       path.join(repoRoot, "marketplace/workflows/native/workflow.md"),
       "utf-8",
     );
-    expect(marketplaceNative).toBe(workflowMdTemplate);
+    const markers = /^(?:## Phase (?:Index|\d: .+)|#### \d+\.\d+ .+|\[\/?workflow-state:[\w-]+\])\r?$/gm;
+    expect(workflowMdTemplate.match(markers)).toEqual(
+      marketplaceNative.match(markers),
+    );
+  });
+
+  it("reads review evidence and manual commit handoff directly from workflow.md", () => {
+    const source = new URL("../../src/templates/trellis/workflow.md", import.meta.url);
+    expect(workflowMdTemplate).toBe(fs.readFileSync(source, "utf-8"));
+    expect(workflowMdTemplate).toContain("review_evidence.py capture");
+    expect(workflowMdTemplate).toContain("review_evidence.py verify");
+    expect(workflowMdTemplate).toContain("The user stages and commits");
+    expect(workflowMdTemplate).not.toContain("The AI drives a batched commit");
   });
 
   it("marketplace TDD workflow planning breadcrumbs include behavior gates", () => {

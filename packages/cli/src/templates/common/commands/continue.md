@@ -30,8 +30,14 @@ Shows the Phase Index (Plan / Execute / Finish) with routing + skill mapping.
 - `status=planning` + required artifacts complete + required jsonl curated or inline mode → **1.4** (ask for start review; only run `task.py start` after user confirms)
 - `status=in_progress` + implementation not started → **2.1**
 - `status=in_progress` + implementation done, not yet checked → **2.2**
-- `status=in_progress` + check passed → **3.3** (spec update) → **3.4** (commit)
+- `status=in_progress` + recorded full check still current → **3.3** (spec update) → **3.4** (manual commit handoff)
 - `status=completed` (rare; usually archived immediately) → archive flow
+
+Before reusing a check, list the current task's repositories and run
+`{{PYTHON_CMD}} ./.trellis/scripts/review_evidence.py verify --task "<task-path>" --repo "<repo-path>"`.
+Repeat `--repo` for each affected repository. A missing, older-format,
+incremental, blocked, read-only, or stale result returns to **2.2**. Reconfirm
+task ownership and scope even when evidence is current.
 
 Phase rules (full detail in `.trellis/workflow.md`):
 

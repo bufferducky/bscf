@@ -199,6 +199,35 @@ describe("update() integration", () => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
+  it("installs review helpers and backfills them without overwriting explicit commit policy", async () => {
+    await setupProject();
+    const config = ".trellis/config.yaml";
+    const scripts = [
+      ".trellis/scripts/review_evidence.py",
+      ".trellis/scripts/common/review_snapshot.py",
+    ];
+    expect(readProjectFile(config)).toMatch(/^session_auto_commit: false$/m);
+    const installed = scripts.map(readProjectFile);
+    const explicitOptIn = readProjectFile(config).replace(
+      "session_auto_commit: false", "session_auto_commit: true",
+    );
+    writeProjectFile(config, explicitOptIn);
+    let registry = readHashesV2(hashFilePath());
+    for (const script of scripts) {
+      fs.unlinkSync(projectFile(script));
+      registry = removeHashEntry(registry, script);
+    }
+    writeHashesV2(hashFilePath(), registry);
+
+    await update({ skipAll: true });
+    expect(scripts.map(readProjectFile)).toEqual(installed);
+    expect(readProjectFile(config)).toBe(explicitOptIn);
+
+    const hashes = fs.readFileSync(hashFilePath(), "utf8");
+    await update({ skipAll: true });
+    expect(fs.readFileSync(hashFilePath(), "utf8")).toBe(hashes);
+  });
+
   it("#1 same version update is a true no-op (zero file changes, no backup)", async () => {
     await setupProject();
 
@@ -891,7 +920,7 @@ describe("update() integration", () => {
       "Local 0.5.10 config customization that must survive update.",
     );
     expect(updatedConfig).toContain("Session Auto-Commit");
-    expect(updatedConfig).toContain("session_auto_commit: true");
+    expect(updatedConfig).toMatch(/^session_auto_commit: false$/m);
 
     // User-modified template files are skipped under skipAll and their hashes
     // are not rewritten to bless the local modification as a template.

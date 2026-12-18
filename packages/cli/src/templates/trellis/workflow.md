@@ -238,6 +238,7 @@ Tools: `trellis-implement` / `trellis-research` are sub-agent types only (Task/A
 Flow: `trellis-implement` -> `trellis-check` -> `trellis-update-spec` -> commit (Phase 3.4) -> `/trellis:finish-work`.
 Main-session default: dispatch implement/check sub-agents. Sub-agent self-exemption: if already running as `trellis-implement`, do NOT spawn another `trellis-implement` or `trellis-check`; if already running as `trellis-check`, do NOT spawn another `trellis-check` or `trellis-implement`. Dispatch is main session only.
 Dispatch prompt starts with `Active task: <task path from task.py current>`. Read context: jsonl entries -> `prd.md` -> `design.md if present` -> `implement.md if present`.
+Record and verify final review evidence before Phase 3.4 manual commit handoff.
 [/workflow-state:in_progress]
 
 <!-- Per-turn breadcrumb: shown while status='in_progress' when
@@ -249,6 +250,7 @@ Dispatch prompt starts with `Active task: <task path from task.py current>`. Rea
 Flow: `trellis-before-dev` -> edit -> `trellis-check` -> validation -> `trellis-update-spec` -> commit (Phase 3.4) -> `/trellis:finish-work`.
 Do not dispatch implement/check sub-agents in inline mode.
 Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, plus relevant spec/research loaded by skills.
+Record and verify final review evidence before Phase 3.4 manual commit handoff.
 [/workflow-state:in_progress-inline]
 
 ### Phase 3: Finish
@@ -567,6 +569,51 @@ If issues are found → fix → re-check, until green.
 
 **Final pass (before Phase 3.4 commit)**: the last 2.2 of a task must run full-scope, not just on the latest implement chunk. List all affected packages with `python3 ./.trellis/scripts/get_context.py --mode packages`, then load each package's spec index Quality Check section. This catches cross-layer / multi-package issues a mid-iteration local 2.2 cannot.
 
+**Review evidence**
+
+The main session owns the final evidence for the task. Confirm each repository
+and its task baseline, and identify the project rules used for review. Use the
+task returned by `task.py current --source`, or the task explicitly assigned.
+Capture evidence before running the final checks. After a repair, use a new run
+ID and repeat the applicable checks.
+
+```bash
+python3 ./.trellis/scripts/review_evidence.py capture --task "<task-path>" --run "<unique-id>" --repo "<repo-path>" "<base-commit>" --gate "<project-relative-rule>"
+```
+
+Repeat `--repo` for every affected repository and `--gate` for each applicable
+rule file. The capture includes the task artifacts, workflow, and configuration.
+Each capture covers the Git-visible changes across the repository, including
+changes already committed since the base. Other concurrent changes in these
+repositories can invalidate the capture.
+
+Write the report into
+`<task-path>/validation/code-review/<unique-id>/report.md` with the reviewed
+scope, findings, test commands, results, and outstanding gaps. Use the observed
+status, scope, and counts when recording. For a full pass with zero gaps, run:
+
+```bash
+python3 ./.trellis/scripts/review_evidence.py record --task "<task-path>" --run "<unique-id>" --status passed --scope full --blocking-issues 0 --validation-gaps 0
+```
+
+Blocked and read-only runs may be recorded without a capture if collection was
+unavailable. Create their run directory and report first. The result updates
+`latest.json` only after the run result has been written. Keep older reports
+as history.
+
+Before resuming from a pass or handing off the changes, confirm the current
+repository list and recheck the evidence:
+
+```bash
+python3 ./.trellis/scripts/review_evidence.py verify --task "<task-path>" --repo "<repo-path>"
+```
+
+Repeat `--repo` for all relevant repositories. Only a current full pass can
+be reused. A failed check, stale inputs, new repository, or unsupported marker
+returns to 2.2. Reports stay readable after a task or repo moves, and a fresh
+capture is required to reuse the result from the new location. The fingerprint
+establishes freshness. The report establishes what was actually reviewed.
+
 #### 2.3 Rollback `[on demand]`
 
 - `check` reveals a prd defect → return to Phase 1, fix `prd.md`, then redo 2.1
@@ -601,53 +648,17 @@ Update the docs under `.trellis/spec/` accordingly. Even if the conclusion is "n
 
 **Spec-sync preamble**: before drafting commits, ask: did this task fix a bug or surface non-obvious knowledge that should land in `.trellis/spec/` so future-you (or future-AI) doesn't repeat the mistake? If yes, return to Phase 3.3 first — spec writes belong in the same task's commit batch, not as a forgotten follow-up.
 
-The AI drives a batched commit of this task's code changes so `/finish-work` can run cleanly afterwards. Goal: produce work commits FIRST, then bookkeeping (archive + journal) commits land after — never interleaved.
+Before the manual commit handoff, apply the review-evidence checks in Phase 2.2.
+Recheck the current code and rules after spec updates. Missing or stale evidence
+returns to Phase 2.2.
 
-**Step-by-step**:
-
-1. **Inspect dirty state**:
-   ```bash
-   git status --porcelain
-   ```
-   Snapshot every dirty path. If the working tree is clean, skip to 3.5.
-
-2. **Learn commit style** from recent history (so drafted messages blend in):
-   ```bash
-   git log --oneline -5
-   ```
-   Note the prefix convention (`feat:` / `fix:` / `chore:` / `docs:` ...), language (中文/English), and length style.
-
-3. **Classify dirty files into two groups**:
-   - **AI-edited this session** — files you wrote/edited via Edit/Write/Bash tool calls in this session. You know what changed and why.
-   - **Unrecognized** — dirty files you did NOT touch this session (could be the user's manual edits, leftover WIP from a previous session, or unrelated work). Do NOT silently include these.
-
-4. **Draft a commit plan**. Group AI-edited files into logical commits (1 commit per coherent change unit, not 1 commit per file). Each entry: `<commit message>` + file list. List unrecognized files separately at the bottom.
-
-5. **Present the plan once, ask for one-shot confirmation**. Format:
-   ```
-   Proposed commits (in order):
-     1. <message>
-        - <file>
-        - <file>
-     2. <message>
-        - <file>
-
-   Unrecognized dirty files (NOT in any commit — confirm include/exclude):
-     - <file>
-     - <file>
-
-   Reply 'ok' / '行' to execute. Reply with edits, or '我自己来' / 'manual' to abort.
-   ```
-
-6. **On confirmation**: run `git add <files>` + `git commit -m "<msg>"` for each batch in order. Do not amend. Do not push.
-
-7. **On rejection** (user replies "不行" / "我自己来" / "manual" / any pushback on the plan): stop. Do not attempt a second plan. The user will commit by hand; you skip ahead to 3.5 once they confirm.
-
-**Rules**:
-- No `git commit --amend` anywhere — three-stage three-commit flow (work commits → archive commit → journal commit).
-- Never push to remote in this step.
-- If the user wants different message wording but accepts the file grouping, edit the message and re-confirm once — but if they reject the grouping, exit to manual mode.
-- The batched plan is one prompt; do not prompt per commit.
+1. Inspect `git status --short`, `git diff`, and `git diff --cached`. Identify the
+   current task's changes and preserve unrelated work.
+2. Give the user the proposed commit groups, affected paths, suggested titles,
+   actual verification results, and any remaining blockers. Use the project's
+   commit conventions.
+3. The user stages and commits after reviewing the handoff. Archive and journal
+   files are handled separately during finish-work, which uses `--no-commit`.
 
 #### 3.5 Wrap-up reminder
 
