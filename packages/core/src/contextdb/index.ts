@@ -13,6 +13,8 @@ export type {
   EvidenceWarning,
   EvidenceReview,
   EvidenceVerification,
+  EvidenceGate,
+  EvidenceGateRecovery,
   FlowPolicyState,
   FlowState,
   KnowledgeReceiptsDocument,

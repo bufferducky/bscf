@@ -12,6 +12,7 @@ import { registerContextCommand } from "../commands/context.js";
 import { registerCheckCommand } from "../commands/check.js";
 import { registerReviewCommand } from "../commands/review.js";
 import { registerVerifyCommand } from "../commands/verify.js";
+import { registerGateCommand } from "../commands/gate.js";
 import {
   runWorkflowCommand,
   WorkflowCommandError,
@@ -406,5 +407,6 @@ registerContextCommand(program);
 registerCheckCommand(program);
 registerReviewCommand(program);
 registerVerifyCommand(program);
+registerGateCommand(program);
 
 program.parse();

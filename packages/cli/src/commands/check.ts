@@ -128,6 +128,7 @@ export async function runCheck(
     warnings: [],
     review: null,
     verification: null,
+    gate: null,
   });
   return {
     task: path.relative(root, taskDir).split(path.sep).join("/"),
