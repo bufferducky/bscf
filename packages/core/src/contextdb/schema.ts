@@ -11,6 +11,11 @@ export const CONTEXTDB_SCHEMA_VERSION = 1 as const;
 export type ContextDbStage = "planning" | "review" | "verify";
 export type ContextDbReceiptStatus = "hit" | "empty" | "error";
 export type ContextDbErrorPolicy = "block" | "continue" | "cache_only";
+export type ContextDbReceiptErrorKind =
+  | "invalid_query"
+  | "timeout"
+  | "invalid_response"
+  | "execution";
 export type EvidenceStatus = "pending" | "passed" | "blocked";
 
 export interface ContextDbDocumentSource {
@@ -32,6 +37,7 @@ export interface ContextDbReceipt {
   on_error: ContextDbErrorPolicy;
   rule_id: string;
   sources: ContextDbDocumentSource[];
+  error_kind?: ContextDbReceiptErrorKind;
 }
 
 export interface KnowledgeReceiptsDocument {
@@ -243,6 +249,14 @@ function parseReceipt(input: unknown, label: string): ContextDbReceipt {
   if (queryWords > 5) {
     throw new Error(`${label}.query must contain at most 5 words`);
   }
+  const errorKind =
+    object.error_kind === null || object.error_kind === undefined
+      ? undefined
+      : (requireEnum(
+          object.error_kind,
+          ["invalid_query", "timeout", "invalid_response", "execution"],
+          `${label}.error_kind`,
+        ) as ContextDbReceiptErrorKind);
   return {
     stage: requireEnum(
       object.stage,
@@ -266,6 +280,7 @@ function parseReceipt(input: unknown, label: string): ContextDbReceipt {
     sources: requireArray(object.sources, `${label}.sources`).map((source, index) =>
       parseDocumentSource(source, `${label}.sources[${index}]`),
     ),
+    ...(errorKind === undefined ? {} : { error_kind: errorKind }),
   };
 }
 

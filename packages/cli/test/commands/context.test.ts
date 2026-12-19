@@ -2,7 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { checkContext, syncContext } from "../../src/commands/context.js";
+import {
+  checkContext,
+  searchContext,
+  syncContext,
+} from "../../src/commands/context.js";
 
 describe("context command", () => {
   it("syncs an offline manifest and then reports current freshness", async () => {
@@ -30,6 +34,115 @@ describe("context command", () => {
       expect(checkContext({ task }).current_snapshot_id).toBe("snap-1");
     } finally {
       cwd.mockRestore();
+    }
+  });
+
+  it("records a bounded search receipt without storing raw search output", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-context-search-"));
+    const task = path.join(root, ".bscf", "tasks", "12-19-task");
+    fs.mkdirSync(task, { recursive: true });
+    fs.writeFileSync(
+      path.join(task, "task.json"),
+      JSON.stringify({ id: "task-search", name: "task-search" }),
+      "utf-8",
+    );
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    try {
+      const result = await searchContext(
+        { task, query: "policy cache", kb: ["gyl-specs"] },
+        async () => ({
+          hits: [
+            {
+              kb_id: "gyl-specs",
+              doc_id: "doc-1",
+              fragment_index: 0,
+              document_summary: "policy guide",
+              excerpt_summary: null,
+              cache_file: null,
+              digest: "a".repeat(64),
+              secret_text: "must not be persisted",
+            },
+          ],
+        }),
+      );
+      expect(result.status).toBe("hit");
+      const receipts = JSON.parse(
+        fs.readFileSync(path.join(task, "knowledge-receipts.json"), "utf-8"),
+      ) as { receipts: { sources: Record<string, unknown>[] }[] };
+      expect(receipts.receipts[0]?.sources[0]?.digest).toBe("a".repeat(64));
+      expect(receipts.receipts[0]?.sources[0]).not.toHaveProperty("secret_text");
+    } finally {
+      cwd.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("records a safe error receipt when core rejects a query", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-context-search-error-"));
+    const task = path.join(root, ".bscf", "tasks", "12-19-task");
+    fs.mkdirSync(task, { recursive: true });
+    fs.writeFileSync(path.join(task, "task.json"), JSON.stringify({ id: "task-search-error" }));
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    try {
+      await expect(
+        searchContext({ task, query: "secret/path", kb: ["gyl-specs"] }),
+      ).rejects.toMatchObject({ kind: "invalid_query" });
+      const receipts = JSON.parse(
+        fs.readFileSync(path.join(task, "knowledge-receipts.json"), "utf-8"),
+      ) as { receipts: { query: string; status: string; error_kind?: string }[] };
+      expect(receipts.receipts[0]).toEqual({
+        stage: "planning",
+        query: "secret path",
+        bases: ["gyl-specs"],
+        status: "error",
+        time: expect.any(String),
+        on_error: "continue",
+        rule_id: "contextdb.search",
+        sources: [],
+        error_kind: "invalid_query",
+      });
+    } finally {
+      cwd.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it("applies a valid policy bundle to flow-state during sync", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-context-policy-"));
+    const task = path.join(root, ".bscf", "tasks", "12-19-task");
+    fs.mkdirSync(task, { recursive: true });
+    fs.writeFileSync(
+      path.join(task, "task.json"),
+      JSON.stringify({ id: "task-policy", name: "task-policy" }),
+      "utf-8",
+    );
+    const manifest = path.join(root, "manifest.json");
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({
+        documents: [],
+        policy: {
+          schema_version: 1,
+          bundle_id: "supply-backend",
+          digest: "b".repeat(64),
+          rules: [{ id: "comments", enforcement: "required", digest: "c".repeat(64) }],
+          exceptions: [],
+        },
+      }),
+      "utf-8",
+    );
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    try {
+      const result = await syncContext({ task, manifest });
+      expect(result.policy_digest).toBe("b".repeat(64));
+      const flow = JSON.parse(
+        fs.readFileSync(path.join(task, "flow-state.json"), "utf-8"),
+      ) as { policy: { authority: string; enforcement: Record<string, string> } };
+      expect(flow.policy.authority).toBe("b".repeat(64));
+      expect(flow.policy.enforcement.comments).toBe("c".repeat(64));
+    } finally {
+      cwd.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
     }
   });
 });

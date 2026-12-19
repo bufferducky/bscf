@@ -3,6 +3,7 @@ export type {
   ContextDbDocumentPage,
   ContextDbDocumentSource,
   ContextDbErrorPolicy,
+  ContextDbReceiptErrorKind,
   ContextDbReceipt,
   ContextDbReceiptStatus,
   ContextDbStage,
@@ -61,7 +62,7 @@ export {
 } from "./knowledge.js";
 
 export { readDocumentChunks } from "./documents.js";
-export { policyBundleSchema } from "./policy.js";
+export { policyBundleSchema, validatePolicyBundleForUse } from "./policy.js";
 
 export {
   canonicalizeJson,

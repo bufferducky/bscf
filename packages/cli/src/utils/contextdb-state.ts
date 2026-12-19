@@ -10,6 +10,7 @@ import {
   type EvidenceIndex,
   type FlowState,
   type KnowledgeReceiptsDocument,
+  type PolicyBundle,
 } from "@baisui/bscf-core/contextdb";
 import { DIR_NAMES, FILE_NAMES } from "../constants/paths.js";
 
@@ -164,6 +165,27 @@ export function updateFlowKnowledge(
     ...current,
     planning: { receipt: receiptDigest, artifact_digest: artifactDigest },
     offline: { cache_only: false, reason: null },
+  };
+  writeJsonAtomic(filePath, flowStateSchema.parse(next));
+  return next;
+}
+
+export function updateFlowPolicy(
+  filePath: string,
+  bundle: PolicyBundle,
+): FlowState {
+  const current = loadFlowState(filePath);
+  if (!current) throw new Error(`Missing or invalid flow state: ${filePath}`);
+  const next: FlowState = {
+    ...current,
+    policy: {
+      authority: bundle.digest,
+      bundle_digests: { [bundle.bundle_id]: bundle.digest },
+      enforcement: Object.fromEntries(
+        bundle.rules.map((rule) => [rule.id, rule.digest]),
+      ),
+      exceptions: bundle.exceptions,
+    },
   };
   writeJsonAtomic(filePath, flowStateSchema.parse(next));
   return next;

@@ -34,6 +34,32 @@ export const policyBundleSchema: Schema<PolicyBundle> = {
   },
 };
 
+export function validatePolicyBundleForUse(
+  bundle: PolicyBundle,
+  now: Date = new Date(),
+): PolicyBundle {
+  const ruleIds = new Set(bundle.rules.map((rule) => rule.id));
+  for (const exception of bundle.exceptions) {
+    if (!ruleIds.has(exception.rule_id)) {
+      throw new Error(
+        `policy bundle exception references unknown rule '${exception.rule_id}'`,
+      );
+    }
+    const expiresAt = Date.parse(exception.expires_at);
+    if (!Number.isFinite(expiresAt)) {
+      throw new Error(
+        `policy bundle exception '${exception.rule_id}' has an invalid expiry`,
+      );
+    }
+    if (expiresAt <= now.getTime()) {
+      throw new Error(
+        `policy bundle exception '${exception.rule_id}' has expired`,
+      );
+    }
+  }
+  return bundle;
+}
+
 function parsePolicyBundle(input: unknown): PolicyBundle {
   const object = requireObject(input, "policy bundle");
   if (object.schema_version !== CONTEXTDB_SCHEMA_VERSION) {

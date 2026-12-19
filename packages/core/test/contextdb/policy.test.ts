@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import { policyBundleSchema } from "../../src/contextdb/index.js";
+import {
+  policyBundleSchema,
+  validatePolicyBundleForUse,
+} from "../../src/contextdb/index.js";
 
 const digest = "a".repeat(64);
 
@@ -40,5 +43,44 @@ describe("ContextDB policy bundle", () => {
         exceptions: [],
       }),
     ).toThrow(/duplicate rule id/);
+  });
+
+  it("rejects expired or unknown-rule exceptions before policy use", () => {
+    const base = {
+      schema_version: 1,
+      bundle_id: "policy",
+      digest,
+      rules: [{ id: "required-rule", enforcement: "required", digest }],
+    };
+    expect(() =>
+      validatePolicyBundleForUse(
+        policyBundleSchema.parse({
+          ...base,
+          exceptions: [
+            {
+              rule_id: "missing-rule",
+              owner: "ys",
+              expires_at: "2099-12-31T00:00:00Z",
+              reason: "fixture",
+            },
+          ],
+        }),
+      ),
+    ).toThrow(/unknown rule/);
+    expect(() =>
+      validatePolicyBundleForUse(
+        policyBundleSchema.parse({
+          ...base,
+          exceptions: [
+            {
+              rule_id: "required-rule",
+              owner: "ys",
+              expires_at: "2020-01-01T00:00:00Z",
+              reason: "fixture",
+            },
+          ],
+        }),
+      ),
+    ).toThrow(/expired/);
   });
 });
