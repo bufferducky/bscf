@@ -36,6 +36,11 @@ DIR_SCRIPTS = "scripts"
 FILE_DEVELOPER = ".developer"
 FILE_CURRENT_TASK = ".current-task"
 FILE_TASK_JSON = "task.json"
+FILE_FLOW_STATE = "flow-state.json"
+FILE_KNOWLEDGE_RECEIPTS = "knowledge-receipts.json"
+FILE_EVIDENCE = "evidence.json"
+FILE_KNOWLEDGE_CACHE_PINS = "pins.json"
+DIR_KNOWLEDGE_CACHE = "knowledge-cache"
 FILE_JOURNAL_PREFIX = "journal-"
 
 # Environment override for the developer identity, ahead of the .developer file.

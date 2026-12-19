@@ -50,6 +50,11 @@ from .paths import (
     DIR_TASKS,
     DIR_WORKFLOW,
     FILE_TASK_JSON,
+    FILE_FLOW_STATE,
+    FILE_KNOWLEDGE_RECEIPTS,
+    FILE_EVIDENCE,
+    FILE_KNOWLEDGE_CACHE_PINS,
+    DIR_KNOWLEDGE_CACHE,
     generate_task_date_prefix,
     get_developer,
     get_repo_root,
@@ -123,6 +128,70 @@ def ensure_tasks_dir(repo_root: Path) -> Path:
         archive_dir.mkdir(parents=True)
 
     return tasks_dir
+
+
+def _initialize_contextdb_state(task_dir: Path, task_id: str) -> bool:
+    """Initialize task-local ContextDB state without touching task.json.
+
+    The sidecars are deliberately separate from the lifecycle record so older
+    BSCF scripts can continue to read the task even when ContextDB is unused.
+    Each write uses the existing atomic JSON helper and a failed sidecar write
+    leaves the task directory available for repair and retry.
+    """
+    zero = "0" * 64
+    context_dir = task_dir / DIR_KNOWLEDGE_CACHE
+    try:
+        context_dir.mkdir(parents=True, exist_ok=True)
+        sidecars = {
+            task_dir / FILE_FLOW_STATE: {
+                "schema_version": 1,
+                "task_id": task_id,
+                "phase": "planning",
+                "repositories": {},
+                "policy": {
+                    "authority": zero,
+                    "bundle_digests": {},
+                    "enforcement": {},
+                    "exceptions": [],
+                },
+                "planning": {"receipt": zero, "artifact_digest": zero},
+                "review": {"snapshot": zero, "receipt": zero},
+                "verify": {"status": "pending", "snapshot": None},
+                "offline": {"cache_only": False, "reason": None},
+            },
+            task_dir / FILE_KNOWLEDGE_RECEIPTS: {
+                "schema_version": 1,
+                "receipts": [],
+            },
+            task_dir / FILE_EVIDENCE: {
+                "schema_version": 1,
+                "task_id": task_id,
+                "status": "pending",
+                "current_run": None,
+                "input_digest": None,
+                "contextdb": {
+                    "receipts_digest": None,
+                    "policy_digest": None,
+                    "cache_digests": {},
+                },
+                "snapshot": None,
+                "tests": [],
+                "plugins": [],
+                "warnings": [],
+            },
+            context_dir / FILE_KNOWLEDGE_CACHE_PINS: {
+                "schema_version": 1,
+                "pins": {},
+            },
+        }
+        for file_path, payload in sidecars.items():
+            if not file_path.exists() and not write_json(file_path, payload):
+                _report_write_failure(file_path)
+                return False
+    except OSError as exc:
+        print(colored(f"Error: Failed to initialize ContextDB state: {exc}", Colors.RED), file=sys.stderr)
+        return False
+    return True
 
 
 def _find_archived_task_by_dir_name(tasks_dir: Path, dir_name: str) -> Path | None:
@@ -566,6 +635,17 @@ def cmd_create(args: argparse.Namespace) -> int:
                     f"Leftover empty directory: {_repo_relative_path(task_dir, repo_root)}",
                     file=sys.stderr,
                 )
+        return 1
+
+    if not _initialize_contextdb_state(task_dir, slug):
+        print(
+            colored(
+                f"ContextDB sidecars were not fully initialized for {dir_name}. "
+                "Repair the task directory and retry before using context sync.",
+                Colors.YELLOW,
+            ),
+            file=sys.stderr,
+        )
         return 1
 
     prd_path = task_dir / "prd.md"

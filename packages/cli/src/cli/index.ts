@@ -8,6 +8,7 @@ import { upgrade } from "../commands/upgrade.js";
 import { uninstall } from "../commands/uninstall.js";
 import { ablate, restore } from "../commands/ablate.js";
 import { runMem } from "../commands/mem.js";
+import { registerContextCommand } from "../commands/context.js";
 import {
   runWorkflowCommand,
   WorkflowCommandError,
@@ -398,5 +399,6 @@ program
   });
 
 registerChannelCommand(program);
+registerContextCommand(program);
 
 program.parse();

@@ -21,6 +21,8 @@ export const DIR_NAMES = {
   SCRIPTS: "scripts",
   /** Channel runtime agent definitions (under .bscf/) */
   AGENTS: "agents",
+  /** Task-local ContextDB pin directory */
+  KNOWLEDGE_CACHE: "knowledge-cache",
 } as const;
 
 // File names
@@ -33,6 +35,14 @@ export const FILE_NAMES = {
   CURRENT_TASK: ".current-task",
   /** Task metadata */
   TASK_JSON: "task.json",
+  /** Machine-readable task-side ContextDB state */
+  FLOW_STATE: "flow-state.json",
+  /** ContextDB query receipts */
+  KNOWLEDGE_RECEIPTS: "knowledge-receipts.json",
+  /** Aggregated review and verify evidence */
+  EVIDENCE: "evidence.json",
+  /** Task-local ContextDB document pins */
+  KNOWLEDGE_CACHE_PINS: "pins.json",
   /** Requirements document */
   PRD: "prd.md",
   /** Workflow guide */
@@ -61,6 +71,10 @@ export const PATHS = {
   CURRENT_TASK_FILE: `${DIR_NAMES.WORKFLOW}/${FILE_NAMES.CURRENT_TASK}`,
   /** .bscf/workflow.md */
   WORKFLOW_GUIDE_FILE: `${DIR_NAMES.WORKFLOW}/${FILE_NAMES.WORKFLOW_GUIDE}`,
+  /** Project-level ContextDB cache */
+  CONTEXTDB_CACHE: `${DIR_NAMES.WORKFLOW}/cache/contextdb`,
+  /** Project-level ContextDB cache index */
+  CONTEXTDB_CACHE_INDEX: `${DIR_NAMES.WORKFLOW}/cache/contextdb/index.json`,
 } as const;
 
 /**
