@@ -120,6 +120,24 @@ export interface EvidenceWarning {
   reason: string | null;
 }
 
+export interface EvidenceReview {
+  status: EvidenceStatus;
+  scope: "full" | "incremental";
+  blocking_issues: number;
+  validation_gaps: number;
+  report_sha256: string | null;
+  input_digest: string;
+  recorded_at: string;
+}
+
+export interface EvidenceVerification {
+  status: EvidenceStatus;
+  input_digest: string | null;
+  errors: string[];
+  warnings: string[];
+  verified_at: string | null;
+}
+
 export interface EvidenceIndex {
   schema_version: typeof CONTEXTDB_SCHEMA_VERSION;
   task_id: string;
@@ -135,6 +153,8 @@ export interface EvidenceIndex {
   tests: EvidenceTest[];
   plugins: EvidencePlugin[];
   warnings: EvidenceWarning[];
+  review: EvidenceReview | null;
+  verification: EvidenceVerification | null;
 }
 
 export interface SchemaResult<T> {
@@ -469,6 +489,36 @@ function parseEvidenceIndex(input: unknown): EvidenceIndex {
     warnings: requireArray(object.warnings, "evidence index.warnings").map(
       (warning, index) => parseEvidenceWarning(warning, `evidence index.warnings[${index}]`),
     ),
+    review: object.review === null || object.review === undefined
+      ? null
+      : parseEvidenceReview(object.review, "evidence index.review"),
+    verification: object.verification === null || object.verification === undefined
+      ? null
+      : parseEvidenceVerification(object.verification, "evidence index.verification"),
+  };
+}
+
+function parseEvidenceReview(input: unknown, label: string): EvidenceReview {
+  const object = requireObject(input, label);
+  return {
+    status: requireEnum(object.status, ["pending", "passed", "blocked"], `${label}.status`),
+    scope: requireEnum(object.scope, ["full", "incremental"], `${label}.scope`),
+    blocking_issues: requireNonNegativeInteger(object.blocking_issues, `${label}.blocking_issues`),
+    validation_gaps: requireNonNegativeInteger(object.validation_gaps, `${label}.validation_gaps`),
+    report_sha256: requireNullableDigest(object.report_sha256, `${label}.report_sha256`),
+    input_digest: requireDigest(object.input_digest, `${label}.input_digest`),
+    recorded_at: requireNonEmptyString(object.recorded_at, `${label}.recorded_at`),
+  };
+}
+
+function parseEvidenceVerification(input: unknown, label: string): EvidenceVerification {
+  const object = requireObject(input, label);
+  return {
+    status: requireEnum(object.status, ["pending", "passed", "blocked"], `${label}.status`),
+    input_digest: requireNullableDigest(object.input_digest, `${label}.input_digest`),
+    errors: requireStringArray(object.errors, `${label}.errors`),
+    warnings: requireStringArray(object.warnings, `${label}.warnings`),
+    verified_at: requireNullableString(object.verified_at, `${label}.verified_at`),
   };
 }
 

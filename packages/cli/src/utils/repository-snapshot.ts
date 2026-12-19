@@ -1,0 +1,71 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import path from "node:path";
+import { createHash } from "node:crypto";
+
+function git(cwd: string, args: string[]): Buffer {
+  return execFileSync("git", args, {
+    cwd,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+}
+
+/** Read-only Git snapshot that changes when tracked or untracked content changes. */
+export function repositorySnapshot(cwd: string): string {
+  const root = git(cwd, ["rev-parse", "--show-toplevel"])
+    .toString("utf8")
+    .trim();
+  const head = git(root, ["rev-parse", "HEAD"]).toString("utf8").trim();
+  const status = git(root, ["status", "--porcelain=v1", "-z"])
+    .toString("utf8")
+    .split("\0")
+    .filter((entry) => entry && !isManagedEvidenceStatus(entry))
+    .join("\0");
+  const diff = git(root, ["diff", "--no-ext-diff", "--binary"]).toString(
+    "base64",
+  );
+  const cached = git(root, [
+    "diff",
+    "--cached",
+    "--no-ext-diff",
+    "--binary",
+  ]).toString("base64");
+  const untracked = git(root, [
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+    "-z",
+  ])
+    .toString("utf8")
+    .split("\0")
+    .filter(Boolean)
+    .filter((relative) => !isManagedEvidencePath(relative))
+    .sort()
+    .map((relative) => {
+      const file = path.join(root, relative);
+      const value = fs.statSync(file).isFile()
+        ? fs.readFileSync(file).toString("base64")
+        : "";
+      return [relative, value];
+    });
+  return createHash("sha256")
+    .update(JSON.stringify({ head, status, diff, cached, untracked }))
+    .digest("hex");
+}
+
+function isManagedEvidenceStatus(entry: string): boolean {
+  return isManagedEvidencePath(entry.slice(3).split("\0")[0] ?? "");
+}
+
+function isManagedEvidencePath(relative: string): boolean {
+  const normalized = relative.replaceAll("\\", "/");
+  if (!normalized.startsWith(".bscf/tasks/")) return false;
+  return (
+    normalized.includes("/evidence.json") ||
+    normalized.includes("/flow-state.json") ||
+    normalized.includes("/knowledge-receipts.json") ||
+    normalized.includes("/knowledge-cache/") ||
+    normalized.includes("/validation/code-review/")
+  );
+}

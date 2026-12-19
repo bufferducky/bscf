@@ -304,7 +304,7 @@ function parseManifest(input: unknown): SyncManifest {
   };
 }
 
-function resolveTaskDir(cwd: string, taskRef?: string): string {
+export function resolveTaskDir(cwd: string, taskRef?: string): string {
   const requested =
     taskRef ?? process.env.BSCF_TASK_DIR ?? readLegacyCurrentTask(cwd);
   if (requested) {

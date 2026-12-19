@@ -9,6 +9,9 @@ import { uninstall } from "../commands/uninstall.js";
 import { ablate, restore } from "../commands/ablate.js";
 import { runMem } from "../commands/mem.js";
 import { registerContextCommand } from "../commands/context.js";
+import { registerCheckCommand } from "../commands/check.js";
+import { registerReviewCommand } from "../commands/review.js";
+import { registerVerifyCommand } from "../commands/verify.js";
 import {
   runWorkflowCommand,
   WorkflowCommandError,
@@ -400,5 +403,8 @@ program
 
 registerChannelCommand(program);
 registerContextCommand(program);
+registerCheckCommand(program);
+registerReviewCommand(program);
+registerVerifyCommand(program);
 
 program.parse();

@@ -71,8 +71,16 @@ def fingerprint(repo: Path, base: str, evidence_dir: Path) -> str:
         "untracked": names(git(repo, "ls-files", "--others", "--exclude-standard", "-z")),
     }
     entries = []
+    task_dir = evidence_dir.parent.parent
+    task_sidecars = {
+        task_dir / "flow-state.json",
+        task_dir / "knowledge-receipts.json",
+        task_dir / "evidence.json",
+    }
+    cache_dir = task_dir / "knowledge-cache"
     for name in sorted(set().union(*sources.values())):
-        if (repo / name).is_relative_to(evidence_dir):
+        changed_path = repo / name
+        if changed_path.is_relative_to(evidence_dir) or changed_path in task_sidecars or changed_path.is_relative_to(cache_dir):
             continue
         index = git(repo, "ls-files", "--stage", "-z", "--", name)
         entries.append([

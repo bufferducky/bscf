@@ -85,6 +85,8 @@ export function createInitialEvidence(taskId: string): EvidenceIndex {
     tests: [],
     plugins: [],
     warnings: [],
+    review: null,
+    verification: null,
   };
 }
 

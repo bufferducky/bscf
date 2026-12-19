@@ -4,8 +4,11 @@
 from __future__ import annotations
 
 import argparse
+import hashlib
+import json
 import re
 import sys
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -60,6 +63,59 @@ def save(path: Path, value: dict[str, Any]) -> None:
         raise OSError(f"Could not write {path}")
 
 
+def evidence_digest(value: object) -> str:
+    payload = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
+    return hashlib.sha256(payload).hexdigest()
+
+
+def publish_evidence(task: Path, run: str, status: str, capture: dict[str, Any], result: dict[str, Any] | None) -> None:
+    """Aggregate review evidence without executing checks a second time."""
+    path = local_path(task / "evidence.json")
+    current: dict[str, Any] = {}
+    if path.is_file():
+        loaded, _ = read_json_checked(path)
+        if isinstance(loaded, dict):
+            current = loaded
+    task_id = current.get("task_id")
+    if not isinstance(task_id, str):
+        metadata, _ = read_json_checked(task / "task.json")
+        task_id = metadata.get("id") if isinstance(metadata, dict) else None
+        if not isinstance(task_id, str):
+            task_id = task.name
+    snapshot_digest = evidence_digest(capture.get("repositories", []))
+    input_digest = evidence_digest({
+        "inputs": capture.get("inputs", {}),
+        "repositories": capture.get("repositories", []),
+    })
+    review_status = "passed" if status == "passed" else ("pending" if status == "pending" else "blocked")
+    blocking = result.get("blocking_issues", 0) if isinstance(result, dict) else 0
+    gaps = result.get("validation_gaps", 0) if isinstance(result, dict) else 0
+    review = {
+        "status": review_status,
+        "scope": result.get("scope", "full") if isinstance(result, dict) else "full",
+        "blocking_issues": blocking,
+        "validation_gaps": gaps,
+        "report_sha256": result.get("report_sha256") if isinstance(result, dict) else None,
+        "input_digest": input_digest,
+        "recorded_at": datetime.now(timezone.utc).isoformat(),
+    }
+    evidence = {
+        "schema_version": 1,
+        "task_id": task_id,
+        "status": "passed" if status == "passed" else ("pending" if status == "pending" else "blocked"),
+        "current_run": run,
+        "input_digest": input_digest,
+        "contextdb": current.get("contextdb", {"receipts_digest": None, "policy_digest": None, "cache_digests": {}}),
+        "snapshot": snapshot_digest,
+        "tests": current.get("tests", []),
+        "plugins": current.get("plugins", []),
+        "warnings": current.get("warnings", []),
+        "review": review,
+        "verification": None,
+    }
+    save(path, evidence)
+
+
 def input_hashes(root: Path, task: Path, gates: list[str]) -> dict[str, str | None]:
     """Bind the task artifacts, including optional files that may appear later."""
     inputs: dict[str, str | None] = {}
@@ -95,6 +151,8 @@ def capture(root: Path, task: Path, directory: Path, args: argparse.Namespace) -
         "schema_version": VERSION, "project": str(root), "task": str(task),
         "gates": args.gate, "inputs": inputs, "repositories": states,
     })
+    capture_data = load(run / "capture.json")
+    publish_evidence(task, args.run, "pending", capture_data, None)
 
 
 def check_capture(
@@ -159,6 +217,8 @@ def record(root: Path, task: Path, directory: Path, args: argparse.Namespace) ->
             "report_sha256": file_hash(report), "capture_sha256": captured_hash,
         })
         save(latest, {"schema_version": VERSION, "run": args.run, "sha256": file_hash(result_path)})
+        if capture_path.is_file():
+            publish_evidence(task, args.run, args.status, load(capture_path), load(result_path))
     finally:
         lock.rmdir()
 
@@ -183,7 +243,24 @@ def verify(root: Path, task: Path, directory: Path, args: argparse.Namespace) ->
         if not path.is_file() or result.get(key) != file_hash(path):
             raise StaleEvidence(f"Review file is missing or changed: {path.name}")
     check_capture(root, task, directory, load(capture_path), args.repo)
+    evidence_path = local_path(task / "evidence.json")
+    evidence = load_json_file(evidence_path)
+    capture_digest = evidence_digest({
+        "inputs": load(capture_path).get("inputs", {}),
+        "repositories": load(capture_path).get("repositories", []),
+    })
+    if not isinstance(evidence, dict) or evidence.get("current_run") != latest.get("run"):
+        raise StaleEvidence("evidence.json is not mapped to the latest review run. Run a fresh review.")
+    if evidence.get("status") != "passed" or evidence.get("input_digest") != capture_digest:
+        raise StaleEvidence("evidence.json is stale or blocked. Run a fresh review.")
     print(f"Review is current: {report}")
+
+
+def load_json_file(path: Path) -> object:
+    data, reason = read_json_checked(local_path(path))
+    if data is None:
+        raise StaleEvidence(f"{path.name}: {reason}. Run a fresh review.")
+    return data
 
 
 def nonnegative(value: str) -> int:

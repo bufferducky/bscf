@@ -11,6 +11,8 @@ export type {
   EvidenceStatus,
   EvidenceTest,
   EvidenceWarning,
+  EvidenceReview,
+  EvidenceVerification,
   FlowPolicyState,
   FlowState,
   KnowledgeReceiptsDocument,
@@ -21,6 +23,7 @@ export type {
 
 export type { JsonPrimitive, JsonValue } from "./json.js";
 export type { KnowledgeCacheEnvelope } from "./cache.js";
+export type { EvidenceInput } from "./evidence.js";
 
 export type {
   KnowledgeSearchHit,
@@ -69,3 +72,4 @@ export {
 export { readJson, writeJsonAtomic } from "./storage.js";
 export { readKnowledgeCache, writeKnowledgeCache } from "./cache.js";
 export { appendKnowledgeReceipt, loadKnowledgeReceipts } from "./receipts.js";
+export { digestEvidenceInput, evidenceStatusForChecks, hasOpenWarnings } from "./evidence.js";

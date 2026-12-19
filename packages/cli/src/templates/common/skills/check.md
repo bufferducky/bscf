@@ -38,8 +38,18 @@ Read the specific guideline files referenced — the index is a pointer, not the
 
 ## Step 3: Run Project Checks
 
-Run the project's lint, type-check, and test commands. Fix confirmed problems
-within the task's scope when editing is authorized.
+Use the explicit BSCF check entry to run the project's lint, type-check, test,
+and trusted plugin checks. Each command is passed as a JSON argv array so the
+same execution result can be reused by review and verify without running it a
+second time.
+
+```bash
+bscf check --task <task-dir> --command '["pnpm","lint"]' \
+  --command '["pnpm","typecheck"]' --command '["pnpm","test"]'
+```
+
+Fix confirmed problems within the task's scope when editing is authorized.
+Review and verify consume `evidence.json`; they do not execute these checks.
 
 For the final task review, capture evidence **before** running the final
 checks. See the **Review evidence** section in
