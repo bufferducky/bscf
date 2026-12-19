@@ -8,6 +8,7 @@ import {
   writeJsonAtomic,
   type EvidencePlugin,
   type EvidenceTest,
+  type EvidenceWarning,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
 import {
@@ -51,6 +52,7 @@ export function registerCheckCommand(program: Command): void {
     .option(
       "--command <json>",
       "JSON argv array, repeated once per lint/typecheck/test command",
+      collect,
     )
     .option(
       "--plugin <json>",
@@ -100,8 +102,12 @@ export async function runCheck(
   for (const argv of commands)
     tests.push(await executeCheck(root, argv, timeout));
   const pluginResults: EvidencePlugin[] = [];
-  for (const plugin of plugins)
-    pluginResults.push(await executePlugin(root, plugin, timeout));
+  const warnings: EvidenceWarning[] = [];
+  for (const plugin of plugins) {
+    const result = await executePlugin(root, plugin, timeout);
+    pluginResults.push(result.plugin);
+    warnings.push(...result.warnings);
+  }
   const input = buildEvidenceInput(root, taskDir, tests, pluginResults);
   const inputDigest = evidenceInputDigest(input);
   const status = evidenceStatusForChecks(tests, pluginResults);
@@ -125,7 +131,7 @@ export async function runCheck(
     snapshot: input.snapshot,
     tests,
     plugins: pluginResults,
-    warnings: [],
+    warnings,
     review: null,
     verification: null,
     gate: null,
@@ -175,23 +181,57 @@ async function executePlugin(
   root: string,
   plugin: CheckPluginSpec,
   timeout: number,
-): Promise<EvidencePlugin> {
+): Promise<{ plugin: EvidencePlugin; warnings: EvidenceWarning[] }> {
   const digest =
     plugin.digest ??
     digestJson({ executable: plugin.executable, args: plugin.args ?? [] });
   try {
-    await execFileAsync(plugin.executable, plugin.args ?? [], {
+    const result = await execFileAsync(plugin.executable, plugin.args ?? [], {
       cwd: root,
       timeout,
       maxBuffer: 2 * 1024 * 1024,
       encoding: "utf8",
     });
+    const output = parsePluginOutput(result.stdout);
+    if (output?.status === "ERROR") {
+      return {
+        plugin: {
+          id: plugin.id,
+          version: plugin.version ?? "unknown",
+          digest,
+          status: "blocked",
+          findings: output.findings,
+        },
+        warnings: [],
+      };
+    }
+    if (output?.status === "WARN") {
+      return {
+        plugin: {
+          id: plugin.id,
+          version: plugin.version ?? "unknown",
+          digest,
+          status: "passed",
+          findings: output.findings,
+        },
+        warnings: [
+          {
+            id: `plugin:${plugin.id}`,
+            status: "open",
+            reason: output.findings.join("; ") || "plugin returned WARN",
+          },
+        ],
+      };
+    }
     return {
-      id: plugin.id,
-      version: plugin.version ?? "unknown",
-      digest,
-      status: "passed",
-      findings: [],
+      plugin: {
+        id: plugin.id,
+        version: plugin.version ?? "unknown",
+        digest,
+        status: "passed",
+        findings: output?.findings ?? [],
+      },
+      warnings: [],
     };
   } catch (error) {
     const code =
@@ -199,16 +239,41 @@ async function executePlugin(
         ? String(error.code)
         : "failed";
     return {
-      id: plugin.id,
-      version: plugin.version ?? "unknown",
-      digest,
-      status: "blocked",
-      findings: [`plugin execution failed (${code})`],
+      plugin: {
+        id: plugin.id,
+        version: plugin.version ?? "unknown",
+        digest,
+        status: "blocked",
+        findings: [`plugin execution failed (${code})`],
+      },
+      warnings: [],
     };
   }
 }
 
-function parseCommands(values: string[]): string[][] {
+function parsePluginOutput(
+  output: string,
+): { status: "WARN" | "ERROR" | "PASSED"; findings: string[] } | null {
+  const trimmed = output.trim();
+  if (!trimmed) return null;
+  try {
+    const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+    const status = parsed.status;
+    if (status !== "WARN" && status !== "ERROR" && status !== "PASSED") {
+      return null;
+    }
+    const findings = Array.isArray(parsed.findings)
+      ? parsed.findings.filter(
+          (value): value is string => typeof value === "string",
+        )
+      : [];
+    return { status, findings };
+  } catch {
+    return null;
+  }
+}
+
+export function parseCommands(values: string[]): string[][] {
   return values.map((value) => {
     let parsed: unknown;
     try {

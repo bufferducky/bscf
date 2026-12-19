@@ -157,7 +157,7 @@ export function checkContext(options: ContextCommandOptions): ReturnType<
     FILE_NAMES.KNOWLEDGE_CACHE_PINS,
   );
   const pins = loadPins(pinsPath);
-  if (!pins) {
+  if (!pins || Object.keys(pins.pins).length === 0) {
     return {
       task: path.relative(process.cwd(), taskDir).split(path.sep).join("/"),
       current_snapshot_id: null,
@@ -385,7 +385,28 @@ async function withPolicy(
     policyDoc,
     "--json",
   ]);
-  return { ...manifest, policy: extractPolicyBundle(response) };
+  try {
+    return { ...manifest, policy: extractPolicyBundle(response) };
+  } catch {
+    const chunksResponse = await runCtxdb([
+      "kb",
+      "document-chunks",
+      `--kb-name=${kb}`,
+      policyDoc,
+      "--json",
+    ]);
+    const chunks = extractArray(chunksResponse, ["chunks", "items", "data"]);
+    const text = chunks
+      .map((chunk) => {
+        if (!chunk || typeof chunk !== "object" || Array.isArray(chunk))
+          return "";
+        const value = chunk as Record<string, unknown>;
+        return stringValue(value.text) ?? stringValue(value.content) ?? "";
+      })
+      .filter(Boolean)
+      .join("\n");
+    return { ...manifest, policy: extractPolicyBundle(text) };
+  }
 }
 
 function extractPolicyBundle(input: unknown): unknown {
@@ -477,6 +498,7 @@ async function runKnowledgeSearch(
       `--kb-name=${request.bases.join(",")}`,
       `--top-k=${request.top_k}`,
       "--knowledge-view=source",
+      "--verbose",
       "--json",
     ],
     signal,
@@ -510,6 +532,7 @@ function normalizeSearchHit(
       : null;
   const documentSummary =
     stringValue(value.document_summary) ??
+    stringValue(value.doc_name) ??
     stringValue(value.title) ??
     `${kbId}/${docId}`;
   return {
@@ -526,6 +549,7 @@ function normalizeSearchHit(
         doc_id: docId,
         fragment_index: fragmentIndex,
         documentSummary,
+        content: stringValue(value.content) ?? null,
       }),
   };
 }

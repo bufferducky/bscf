@@ -37,6 +37,24 @@ describe("context command", () => {
     }
   });
 
+  it("reports missing freshness for a new task with empty pins", () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-context-empty-pins-"));
+    const task = path.join(root, ".bscf", "tasks", "12-19-task");
+    fs.mkdirSync(path.join(task, "knowledge-cache"), { recursive: true });
+    fs.writeFileSync(path.join(task, "task.json"), JSON.stringify({ id: "task-empty" }));
+    fs.writeFileSync(
+      path.join(task, "knowledge-cache", "pins.json"),
+      JSON.stringify({ schema_version: 1, pins: {} }),
+    );
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    try {
+      expect(checkContext({ task }).status).toBe("missing");
+    } finally {
+      cwd.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it("records a bounded search receipt without storing raw search output", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-context-search-"));
     const task = path.join(root, ".bscf", "tasks", "12-19-task");
