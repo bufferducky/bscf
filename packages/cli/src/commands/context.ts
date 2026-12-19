@@ -6,6 +6,8 @@ import {
   appendKnowledgeReceipt,
   digestJson,
   KnowledgeSearchError,
+  mergePolicyBundles,
+  parsePolicyDocument,
   policyBundleSchema,
   searchKnowledge,
   validatePolicyBundleForUse,
@@ -38,6 +40,7 @@ export interface ContextCommandOptions {
   task?: string;
   manifest?: string;
   policy?: string;
+  policy_doc?: string[];
   json?: boolean;
 }
 
@@ -119,6 +122,11 @@ export function registerContextCommand(program: Command): void {
       "--policy <file>",
       "Policy bundle JSON file, or BSCF_CONTEXTDB_POLICY",
     )
+    .option(
+      "--policy-doc <doc-id>",
+      "ContextDB policy document ID, repeatable",
+      collect,
+    )
     .option("--json", "Output machine-readable JSON")
     .action(async (options: ContextCommandOptions) => {
       try {
@@ -183,6 +191,7 @@ export async function syncContext(
     cwd,
     options.manifest,
     options.policy,
+    options.policy_doc,
   );
   const policy = manifest.policy
     ? validatePolicyBundleForUse(policyBundleSchema.parse(manifest.policy))
@@ -337,6 +346,7 @@ async function loadSyncManifest(
   cwd: string,
   manifestPath?: string,
   policyPath?: string,
+  policyDocs?: string[],
 ): Promise<SyncManifest> {
   const configured = manifestPath ?? process.env.BSCF_CONTEXTDB_MANIFEST;
   if (configured) {
@@ -347,6 +357,7 @@ async function loadSyncManifest(
       parseManifest(JSON.parse(fs.readFileSync(file, "utf-8")) as unknown),
       cwd,
       policyPath,
+      policyDocs,
     );
   }
   const kb = process.env.BSCF_CONTEXTDB_KB;
@@ -356,13 +367,19 @@ async function loadSyncManifest(
         "Set BSCF_CONTEXTDB_KB to use the ctxdb provider.",
     );
   }
-  return await withPolicy(await readRemoteManifest(kb), cwd, policyPath);
+  return await withPolicy(
+    await readRemoteManifest(kb),
+    cwd,
+    policyPath,
+    policyDocs,
+  );
 }
 
 async function withPolicy(
   manifest: SyncManifest,
   cwd: string,
   policyPath?: string,
+  policyDocs?: string[],
 ): Promise<SyncManifest> {
   const configured = policyPath ?? process.env.BSCF_CONTEXTDB_POLICY;
   if (manifest.policy !== undefined) return manifest;
@@ -375,64 +392,54 @@ async function withPolicy(
       policy: JSON.parse(fs.readFileSync(file, "utf-8")) as unknown,
     };
   }
-  const policyDoc = process.env.BSCF_CONTEXTDB_POLICY_DOC;
+  const policyDocumentIds = configuredPolicyDocuments(policyDocs);
   const kb = process.env.BSCF_CONTEXTDB_KB;
-  if (!policyDoc || !kb) return manifest;
-  const response = await runCtxdb([
-    "kb",
-    "document-get",
-    `--kb-name=${kb}`,
-    policyDoc,
-    "--json",
-  ]);
-  try {
-    return { ...manifest, policy: extractPolicyBundle(response) };
-  } catch {
-    const chunksResponse = await runCtxdb([
-      "kb",
-      "document-chunks",
-      `--kb-name=${kb}`,
-      policyDoc,
-      "--json",
-    ]);
-    const chunks = extractArray(chunksResponse, ["chunks", "items", "data"]);
-    const text = chunks
-      .map((chunk) => {
-        if (!chunk || typeof chunk !== "object" || Array.isArray(chunk))
-          return "";
-        const value = chunk as Record<string, unknown>;
-        return stringValue(value.text) ?? stringValue(value.content) ?? "";
-      })
-      .filter(Boolean)
-      .join("\n");
-    return { ...manifest, policy: extractPolicyBundle(text) };
+  if (policyDocumentIds.length === 0) return manifest;
+  if (!kb) {
+    throw new Error(
+      "ContextDB policy documents require BSCF_CONTEXTDB_KB to be configured",
+    );
   }
+  const loaded = await Promise.all(
+    policyDocumentIds.map(async (docId) => {
+      const remoteDocument = await readRemoteDocument(kb, docId);
+      return {
+        docId,
+        remoteDocument,
+        policy: parsePolicyDocument({
+          content: remoteDocument.text,
+          metadata: remoteDocument.metadata,
+          document_digest: remoteDocument.content_hash,
+        }),
+      };
+    }),
+  );
+  const documents = [...manifest.documents];
+  const existing = new Set(
+    documents.map((document) => `${document.kb_id}/${document.doc_id}`),
+  );
+  for (const item of loaded) {
+    const key = `${kb}/${item.docId}`;
+    if (existing.has(key)) continue;
+    documents.push(remoteDocumentInput(kb, item.docId, item.remoteDocument));
+    existing.add(key);
+  }
+  return {
+    ...manifest,
+    documents,
+    policy: mergePolicyBundles(loaded.map((item) => item.policy)),
+  };
 }
 
-function extractPolicyBundle(input: unknown): unknown {
-  if (!input || typeof input !== "object" || Array.isArray(input)) {
-    if (typeof input === "string") {
-      try {
-        return extractPolicyBundle(JSON.parse(input) as unknown);
-      } catch {
-        throw new Error("ContextDB policy document is not valid JSON");
-      }
-    }
-    throw new Error("ContextDB policy document must contain a JSON bundle");
-  }
-  const value = input as Record<string, unknown>;
-  if (
-    value.schema_version === 1 &&
-    typeof value.bundle_id === "string" &&
-    typeof value.digest === "string" &&
-    Array.isArray(value.rules)
-  ) {
-    return value;
-  }
-  for (const key of ["policy", "bundle", "data", "document", "value", "text"]) {
-    if (value[key] !== undefined) return extractPolicyBundle(value[key]);
-  }
-  throw new Error("ContextDB policy document does not contain a policy bundle");
+function configuredPolicyDocuments(explicit?: string[]): string[] {
+  const values = [
+    ...(explicit ?? []),
+    ...(process.env.BSCF_CONTEXTDB_POLICY_DOCS ?? "").split(","),
+    process.env.BSCF_CONTEXTDB_POLICY_DOC ?? "",
+  ]
+    .map((value) => value.trim())
+    .filter(Boolean);
+  return [...new Set(values)];
 }
 
 async function readRemoteManifest(kb: string): Promise<SyncManifest> {
@@ -449,24 +456,203 @@ async function readRemoteManifest(kb: string): Promise<SyncManifest> {
     const item = raw as Record<string, unknown>;
     const docId = stringValue(item.id) ?? stringValue(item.doc_id);
     if (!docId) continue;
-    const chunksResult = await runCtxdb([
+    // documents-list 已提供版本元数据。正文读取只调用 document-chunks，策略文档
+    // 另行走 document-get → document-chunks，以避免对整库重复请求元数据。
+    const chunks = await readRemoteChunks(kb, docId);
+    documents.push(
+      remoteDocumentInput(kb, docId, {
+        metadata: item.metadata ?? null,
+        content_hash: remoteDigest(
+          item.content_hash,
+          `document '${docId}' content_hash`,
+        ),
+        current_snapshot_id: stringValue(item.current_snapshot_id) ?? null,
+        updated_at: stringValue(item.updated_at) ?? null,
+        chunks,
+        text: chunks.map((chunk) => documentChunkText(chunk)).join("\n\n"),
+      }),
+    );
+  }
+  return { documents, updated_at: new Date().toISOString() };
+}
+
+function remoteDocumentInput(
+  kb: string,
+  docId: string,
+  document: RemoteDocument,
+): SyncDocumentInput {
+  return {
+    kb_id: kb,
+    doc_id: docId,
+    value: {
+      kb_id: kb,
+      doc_id: docId,
+      metadata: document.metadata,
+      content_hash: document.content_hash,
+      current_snapshot_id: document.current_snapshot_id,
+      chunks: document.chunks,
+    },
+    required: true,
+    updated_at: document.updated_at ?? undefined,
+  };
+}
+
+interface RemoteDocument {
+  metadata: unknown;
+  content_hash: string | null;
+  current_snapshot_id: string | null;
+  updated_at: string | null;
+  chunks: Record<string, unknown>[];
+  text: string;
+}
+
+async function readRemoteDocument(
+  kb: string,
+  docId: string,
+): Promise<RemoteDocument> {
+  const response = await runCtxdb([
+    "kb",
+    "document-get",
+    `--kb-name=${kb}`,
+    docId,
+    "--json",
+  ]);
+  const document = extractDocumentObject(response, docId);
+  const chunks = await readRemoteChunks(kb, docId);
+  return {
+    metadata: document.metadata,
+    content_hash: remoteDigest(
+      document.content_hash,
+      `document '${docId}' content_hash`,
+    ),
+    current_snapshot_id: stringValue(document.current_snapshot_id) ?? null,
+    updated_at: stringValue(document.updated_at) ?? null,
+    chunks,
+    text: chunks.map((chunk) => documentChunkText(chunk)).join("\n\n"),
+  };
+}
+
+async function readRemoteChunks(
+  kb: string,
+  docId: string,
+): Promise<Record<string, unknown>[]> {
+  const chunks: Record<string, unknown>[] = [];
+  let total: number | null = null;
+  while (total === null || chunks.length < total) {
+    const args = [
       "kb",
       "document-chunks",
       `--kb-name=${kb}`,
       docId,
+      ...(chunks.length > 0 ? [`--offset=${chunks.length}`] : []),
       "--json",
-    ]);
-    const chunks = extractArray(chunksResult, ["chunks", "items", "data"]);
-    const value = { kb_id: kb, doc_id: docId, chunks };
-    documents.push({
-      kb_id: kb,
-      doc_id: docId,
-      value,
-      required: true,
-      updated_at: stringValue(item.updated_at) ?? undefined,
-    });
+    ];
+    const page = await runCtxdb(args);
+    const pageChunks = extractDocumentChunks(page, docId, chunks.length);
+    const pageTotal = readTotal(page);
+    total ??= pageTotal;
+    if (total !== pageTotal) {
+      throw new Error(
+        `ContextDB document '${docId}' changed its chunk total while reading`,
+      );
+    }
+    chunks.push(...pageChunks);
+    if (pageChunks.length === 0 || chunks.length > total) {
+      throw new Error(
+        `ContextDB document '${docId}' returned incomplete chunks`,
+      );
+    }
   }
-  return { documents, updated_at: new Date().toISOString() };
+  return chunks;
+}
+
+function extractDocumentObject(
+  input: unknown,
+  docId: string,
+): Record<string, unknown> {
+  const envelope = asObject(input, "ContextDB document-get response");
+  const document = asObject(
+    envelope.document ?? envelope.data ?? envelope,
+    "ContextDB document-get document",
+  );
+  const returnedId = stringValue(document.id) ?? stringValue(document.doc_id);
+  if (returnedId && returnedId !== docId) {
+    throw new Error(
+      `ContextDB document-get returned '${returnedId}' for '${docId}'`,
+    );
+  }
+  return document;
+}
+
+function extractDocumentChunks(
+  input: unknown,
+  docId: string,
+  offset: number,
+): Record<string, unknown>[] {
+  const envelope = asObject(input, "ContextDB document-chunks response");
+  const returnedId =
+    stringValue(envelope.document_id) ?? stringValue(envelope.doc_id);
+  if (returnedId && returnedId !== docId) {
+    throw new Error(
+      `ContextDB document-chunks returned '${returnedId}' for '${docId}'`,
+    );
+  }
+  const chunks = extractArray(envelope, ["chunks", "items", "data"]);
+  return chunks.map((chunk, index) => {
+    const value = asObject(
+      chunk,
+      `ContextDB document '${docId}' chunk ${offset + index}`,
+    );
+    const chunkIndex =
+      numberValue(value.chunk_index) ?? numberValue(value.index);
+    if (chunkIndex !== offset + index) {
+      throw new Error(
+        `ContextDB document '${docId}' chunks are not contiguous`,
+      );
+    }
+    documentChunkText(value);
+    return value;
+  });
+}
+
+function readTotal(input: unknown): number {
+  const envelope = asObject(input, "ContextDB document-chunks response");
+  const total = numberValue(envelope.total);
+  if (total === null || total < 1 || total > 2000) {
+    throw new Error(
+      "ContextDB document-chunks total must be an integer from 1 to 2000",
+    );
+  }
+  return total;
+}
+
+function documentChunkText(input: Record<string, unknown>): string {
+  const text = stringValue(input.content) ?? stringValue(input.text);
+  if (!text)
+    throw new Error("ContextDB document chunk content must not be empty");
+  return text;
+}
+
+function remoteDigest(input: unknown, label: string): string | null {
+  const value = stringValue(input);
+  if (!value) return null;
+  if (!/^[a-f0-9]{64}$/u.test(value)) {
+    throw new Error(`${label} must be a lowercase SHA-256 digest`);
+  }
+  return value;
+}
+
+function asObject(input: unknown, label: string): Record<string, unknown> {
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
+    throw new Error(`${label} must be an object`);
+  }
+  return input as Record<string, unknown>;
+}
+
+function numberValue(input: unknown): number | null {
+  return typeof input === "number" && Number.isSafeInteger(input)
+    ? input
+    : null;
 }
 
 async function runCtxdb(

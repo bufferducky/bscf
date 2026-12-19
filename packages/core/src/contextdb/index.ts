@@ -16,7 +16,13 @@ export type {
   EvidenceVerification,
   EvidenceGate,
   EvidenceGateRecovery,
+  EvaluationRecord,
+  EvaluationStatus,
+  EvaluationSummary,
+  EvaluationSummaryStatus,
+  EvaluationVerifier,
   FlowPolicyState,
+  FlowPolicyRule,
   FlowState,
   KnowledgeReceiptsDocument,
   PolicyException,
@@ -27,6 +33,7 @@ export type {
 export type { JsonPrimitive, JsonValue } from "./json.js";
 export type { KnowledgeCacheEnvelope } from "./cache.js";
 export type { EvidenceInput } from "./evidence.js";
+export type { EvaluationInput, EvaluationResultInput } from "./evaluation.js";
 
 export type {
   KnowledgeSearchHit,
@@ -40,7 +47,7 @@ export type {
   ReadDocumentOptions,
 } from "./documents.js";
 
-export type { PolicyBundle, PolicyRule } from "./policy.js";
+export type { PolicyBundle, PolicyDocumentSource, PolicyRule } from "./policy.js";
 
 export {
   CONTEXTDB_SCHEMA_VERSION,
@@ -62,7 +69,12 @@ export {
 } from "./knowledge.js";
 
 export { readDocumentChunks } from "./documents.js";
-export { policyBundleSchema, validatePolicyBundleForUse } from "./policy.js";
+export {
+  mergePolicyBundles,
+  parsePolicyDocument,
+  policyBundleSchema,
+  validatePolicyBundleForUse,
+} from "./policy.js";
 
 export {
   canonicalizeJson,
@@ -76,3 +88,7 @@ export { readJson, writeJsonAtomic } from "./storage.js";
 export { readKnowledgeCache, writeKnowledgeCache } from "./cache.js";
 export { appendKnowledgeReceipt, loadKnowledgeReceipts } from "./receipts.js";
 export { digestEvidenceInput, evidenceStatusForChecks, hasOpenWarnings } from "./evidence.js";
+export {
+  evaluatePolicy,
+  evaluationStatusForChecks,
+} from "./evaluation.js";

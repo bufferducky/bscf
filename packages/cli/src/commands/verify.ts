@@ -9,6 +9,7 @@ import {
   evidencePaths,
   loadEvidenceFile,
 } from "../utils/evidence.js";
+import { loadFlowState } from "../utils/contextdb-state.js";
 
 export interface VerifyCommandOptions {
   task?: string;
@@ -75,6 +76,7 @@ export function runVerify(options: VerifyCommandOptions): {
     errors.push("a check is not passed");
   if (evidence.plugins.some((plugin) => plugin.status !== "passed"))
     errors.push("a check plugin is not passed");
+  validatePolicyEvaluations(taskDir, evidence, errors);
   if (evidence.review?.status !== "passed" || evidence.review?.scope !== "full")
     errors.push("a full passed review is required");
   if (evidence.review && evidence.review.input_digest !== inputDigest)
@@ -111,6 +113,53 @@ export function runVerify(options: VerifyCommandOptions): {
     warnings,
     input_digest: inputDigest,
   };
+}
+
+function validatePolicyEvaluations(
+  taskDir: string,
+  evidence: ReturnType<typeof loadEvidenceFile>,
+  errors: string[],
+): void {
+  const state = loadFlowState(evidencePaths(taskDir).flowState);
+  const rules = state?.policy.rules;
+  if (!rules || Object.keys(rules).length === 0) return;
+  if (!evidence.evaluations || evidence.evaluations.length === 0) {
+    errors.push("policy evaluations are required, run bscf evaluate");
+    return;
+  }
+  if (evidence.evaluation_status !== "passed") {
+    errors.push("required policy evaluation did not pass");
+  }
+  const evaluatedRuleIds = new Set(
+    evidence.evaluations.map((record) => record.rule_id),
+  );
+  for (const ruleId of Object.keys(rules)) {
+    if (!evaluatedRuleIds.has(ruleId)) {
+      errors.push(`policy rule has no evaluation: ${ruleId}`);
+    }
+  }
+  for (const record of evidence.evaluations) {
+    if (
+      record.enforcement === "required" &&
+      (record.status === "failed" ||
+        (record.status === "unknown" && record.on_unknown === "block"))
+    ) {
+      errors.push(`required policy rule did not pass: ${record.rule_id}`);
+    }
+    if (record.policy_digest !== state.policy.authority) {
+      errors.push(`policy evaluation is stale: ${record.rule_id}`);
+    }
+    if (record.check_input_digest !== evidence.input_digest) {
+      errors.push(
+        `policy evaluation check evidence is stale: ${record.rule_id}`,
+      );
+    }
+    if (record.diff_digest !== evidence.snapshot) {
+      errors.push(
+        `policy evaluation code snapshot is stale: ${record.rule_id}`,
+      );
+    }
+  }
 }
 
 function validateAcceptance(

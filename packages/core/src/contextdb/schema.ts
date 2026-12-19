@@ -17,6 +17,15 @@ export type ContextDbReceiptErrorKind =
   | "invalid_response"
   | "execution";
 export type EvidenceStatus = "pending" | "passed" | "blocked";
+export type EvaluationStatus = "passed" | "failed" | "unknown" | "skipped";
+export type EvaluationVerifier =
+  | "check"
+  | "default"
+  | "ai"
+  | "builtin"
+  | "plugin"
+  | "manual";
+export type EvaluationSummaryStatus = "pending" | "passed" | "blocked";
 
 export interface ContextDbDocumentSource {
   kb_id: string;
@@ -62,7 +71,16 @@ export interface FlowPolicyState {
   authority: string;
   bundle_digests: Record<string, string>;
   enforcement: Record<string, string>;
+  rules?: Record<string, FlowPolicyRule>;
   exceptions: PolicyException[];
+}
+
+export interface FlowPolicyRule {
+  enforcement: "required" | "optional";
+  digest: string;
+  verifier: EvaluationVerifier;
+  on_unknown: "block" | "warn" | "skip";
+  plugin_id: string | null;
 }
 
 export interface FlowState {
@@ -155,6 +173,31 @@ export interface EvidenceGateRecovery {
   error: string | null;
 }
 
+export interface EvaluationRecord {
+  rule_id: string;
+  enforcement: "required" | "optional";
+  on_unknown: "block" | "warn" | "skip";
+  verifier: EvaluationVerifier;
+  status: EvaluationStatus;
+  rule_digest: string;
+  policy_digest: string;
+  diff_digest: string | null;
+  check_input_digest: string | null;
+  evidence_digest: string;
+  findings: string[];
+  reason: string | null;
+  recorded_at: string;
+}
+
+export interface EvaluationSummary {
+  status: EvaluationSummaryStatus;
+  input_digest: string;
+  records: EvaluationRecord[];
+  blocking_rules: string[];
+  warning_rules: string[];
+  recorded_at: string;
+}
+
 export interface EvidenceGate {
   action: "verify";
   status: EvidenceStatus;
@@ -178,6 +221,8 @@ export interface EvidenceIndex {
   tests: EvidenceTest[];
   plugins: EvidencePlugin[];
   warnings: EvidenceWarning[];
+  evaluation_status?: EvaluationSummaryStatus | null;
+  evaluations?: EvaluationRecord[];
   review: EvidenceReview | null;
   verification: EvidenceVerification | null;
   gate?: EvidenceGate | null;
@@ -381,12 +426,48 @@ function parsePolicyState(input: unknown): FlowPolicyState {
       ),
     } satisfies PolicyException;
   });
+  const rules =
+    object.rules === null || object.rules === undefined
+      ? undefined
+      : parseFlowPolicyRules(object.rules);
   return {
     authority: requireDigest(object.authority, "flow state.policy.authority"),
     bundle_digests: bundleDigests,
     enforcement,
     exceptions,
+    ...(rules === undefined ? {} : { rules }),
   };
+}
+
+function parseFlowPolicyRules(input: unknown): Record<string, FlowPolicyRule> {
+  const object = requireObject(input, "flow state.policy.rules");
+  const rules: Record<string, FlowPolicyRule> = {};
+  for (const [id, value] of Object.entries(object)) {
+    const rule = requireObject(value, `flow state.policy.rules.${id}`);
+    rules[id] = {
+      enforcement: requireEnum(
+        rule.enforcement,
+        ["required", "optional"],
+        `flow state.policy.rules.${id}.enforcement`,
+      ),
+      digest: requireDigest(rule.digest, `flow state.policy.rules.${id}.digest`),
+      verifier: requireEnum(
+        rule.verifier,
+        ["check", "default", "ai", "builtin", "plugin", "manual"],
+        `flow state.policy.rules.${id}.verifier`,
+      ),
+      on_unknown: requireEnum(
+        rule.on_unknown,
+        ["block", "warn", "skip"],
+        `flow state.policy.rules.${id}.on_unknown`,
+      ),
+      plugin_id: requireNullableString(
+        rule.plugin_id,
+        `flow state.policy.rules.${id}.plugin_id`,
+      ),
+    };
+  }
+  return rules;
 }
 
 function parseDigestPair(
@@ -524,6 +605,24 @@ function parseEvidenceIndex(input: unknown): EvidenceIndex {
     warnings: requireArray(object.warnings, "evidence index.warnings").map(
       (warning, index) => parseEvidenceWarning(warning, `evidence index.warnings[${index}]`),
     ),
+    evaluation_status:
+      object.evaluation_status === null || object.evaluation_status === undefined
+        ? null
+        : requireEnum(
+            object.evaluation_status,
+            ["pending", "passed", "blocked"],
+            "evidence index.evaluation_status",
+          ) as EvaluationSummaryStatus,
+    evaluations:
+      object.evaluations === null || object.evaluations === undefined
+        ? []
+        : requireArray(object.evaluations, "evidence index.evaluations").map(
+            (evaluation, index) =>
+              parseEvaluationRecord(
+                evaluation,
+                `evidence index.evaluations[${index}]`,
+              ),
+          ),
     review: object.review === null || object.review === undefined
       ? null
       : parseEvidenceReview(object.review, "evidence index.review"),
@@ -533,6 +632,44 @@ function parseEvidenceIndex(input: unknown): EvidenceIndex {
     gate: object.gate === null || object.gate === undefined
       ? null
       : parseEvidenceGate(object.gate, "evidence index.gate"),
+  };
+}
+
+function parseEvaluationRecord(input: unknown, label: string): EvaluationRecord {
+  const object = requireObject(input, label);
+  return {
+    rule_id: requireNonEmptyString(object.rule_id, `${label}.rule_id`),
+    enforcement: requireEnum(
+      object.enforcement,
+      ["required", "optional"],
+      `${label}.enforcement`,
+    ),
+    on_unknown: requireEnum(
+      object.on_unknown,
+      ["block", "warn", "skip"],
+      `${label}.on_unknown`,
+    ),
+    verifier: requireEnum(
+      object.verifier,
+      ["check", "default", "ai", "builtin", "plugin", "manual"],
+      `${label}.verifier`,
+    ),
+    status: requireEnum(
+      object.status,
+      ["passed", "failed", "unknown", "skipped"],
+      `${label}.status`,
+    ),
+    rule_digest: requireDigest(object.rule_digest, `${label}.rule_digest`),
+    policy_digest: requireDigest(object.policy_digest, `${label}.policy_digest`),
+    diff_digest: requireNullableDigest(object.diff_digest, `${label}.diff_digest`),
+    check_input_digest: requireNullableDigest(
+      object.check_input_digest,
+      `${label}.check_input_digest`,
+    ),
+    evidence_digest: requireDigest(object.evidence_digest, `${label}.evidence_digest`),
+    findings: requireStringArray(object.findings, `${label}.findings`),
+    reason: requireNullableString(object.reason, `${label}.reason`),
+    recorded_at: requireNonEmptyString(object.recorded_at, `${label}.recorded_at`),
   };
 }
 

@@ -132,6 +132,8 @@ export async function runCheck(
     tests,
     plugins: pluginResults,
     warnings,
+    evaluation_status: null,
+    evaluations: [],
     review: null,
     verification: null,
     gate: null,

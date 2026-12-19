@@ -86,6 +86,8 @@ export function createInitialEvidence(taskId: string): EvidenceIndex {
     tests: [],
     plugins: [],
     warnings: [],
+    evaluation_status: null,
+    evaluations: [],
     review: null,
     verification: null,
     gate: null,
@@ -183,6 +185,18 @@ export function updateFlowPolicy(
       bundle_digests: { [bundle.bundle_id]: bundle.digest },
       enforcement: Object.fromEntries(
         bundle.rules.map((rule) => [rule.id, rule.digest]),
+      ),
+      rules: Object.fromEntries(
+        bundle.rules.map((rule) => [
+          rule.id,
+          {
+            enforcement: rule.enforcement,
+            digest: rule.digest,
+            verifier: rule.verifier ?? "default",
+            on_unknown: rule.on_unknown ?? "block",
+            plugin_id: rule.plugin_id ?? null,
+          },
+        ]),
       ),
       exceptions: bundle.exceptions,
     },

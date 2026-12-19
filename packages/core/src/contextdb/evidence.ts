@@ -22,8 +22,8 @@ export function digestEvidenceInput(input: EvidenceInput): string {
 }
 
 export function evidenceStatusForChecks(
-  tests: Array<{ status: EvidenceStatus }>,
-  plugins: Array<{ status: EvidenceStatus }>,
+  tests: { status: EvidenceStatus }[],
+  plugins: { status: EvidenceStatus }[],
 ): EvidenceStatus {
   if (
     tests.some((test) => test.status === "blocked") ||

@@ -155,9 +155,22 @@ describe("context command", () => {
       expect(result.policy_digest).toBe("b".repeat(64));
       const flow = JSON.parse(
         fs.readFileSync(path.join(task, "flow-state.json"), "utf-8"),
-      ) as { policy: { authority: string; enforcement: Record<string, string> } };
+      ) as {
+        policy: {
+          authority: string;
+          enforcement: Record<string, string>;
+          rules: Record<string, { enforcement: string; verifier: string; on_unknown: string }>;
+        };
+      };
       expect(flow.policy.authority).toBe("b".repeat(64));
       expect(flow.policy.enforcement.comments).toBe("c".repeat(64));
+      expect(flow.policy.rules.comments).toEqual({
+        enforcement: "required",
+        digest: "c".repeat(64),
+        verifier: "default",
+        on_unknown: "block",
+        plugin_id: null,
+      });
     } finally {
       cwd.mockRestore();
       fs.rmSync(root, { recursive: true, force: true });

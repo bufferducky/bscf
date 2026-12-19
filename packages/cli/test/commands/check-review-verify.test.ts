@@ -4,6 +4,8 @@ import path from "node:path";
 import { execFileSync } from "node:child_process";
 import { afterEach, describe, expect, it } from "vitest";
 import { parseCommands, runCheck } from "../../src/commands/check.js";
+import { runEvaluate } from "../../src/commands/evaluate.js";
+import { syncContext } from "../../src/commands/context.js";
 import { recordReview } from "../../src/commands/review.js";
 import { runVerify } from "../../src/commands/verify.js";
 
@@ -107,6 +109,105 @@ describe("P3 check, review, and verify chain", () => {
     fs.writeFileSync(path.join(taskPath, "task.json"), JSON.stringify({ id: "p3-task" }));
     fs.writeFileSync(path.join(taskPath, "prd.md"), "# P3\n");
     expect(() => recordReview({ task, status: "passed" })).toThrow(/evidence/);
+  });
+
+  it("evaluates policy rules from existing check evidence without rerunning checks", async () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-evaluate-"));
+    process.chdir(root);
+    execFileSync("git", ["init", "-q"]);
+    execFileSync("git", ["config", "user.email", "test@example.com"]);
+    execFileSync("git", ["config", "user.name", "BSCF tests"]);
+    const task = ".bscf/tasks/12-19-evaluate";
+    const taskPath = path.join(root, task);
+    fs.mkdirSync(taskPath, { recursive: true });
+    fs.writeFileSync(path.join(taskPath, "task.json"), JSON.stringify({ id: "evaluate-task" }));
+    fs.writeFileSync(path.join(taskPath, "prd.md"), "# Evaluation\n");
+    fs.writeFileSync(path.join(root, "code.txt"), "base\n");
+    const policy = path.join(root, "policy.json");
+    const digest = "a".repeat(64);
+    fs.writeFileSync(
+      policy,
+      JSON.stringify({
+        schema_version: 1,
+        bundle_id: "supply-backend",
+        digest,
+        rules: [
+          { id: "tests", enforcement: "required", digest, verifier: "check" },
+          { id: "backend-comments", enforcement: "required", digest },
+        ],
+        exceptions: [],
+      }),
+    );
+    execFileSync("git", ["add", "."]);
+    execFileSync("git", ["commit", "-qm", "fixture"]);
+
+    await runCheck({
+      task,
+      command: [JSON.stringify([process.execPath, "-e", "process.exit(0)"])],
+    });
+    const evaluated = runEvaluate({ task, policy });
+    expect(evaluated.status).toBe("blocked");
+    expect(evaluated.records.map((record) => [record.rule_id, record.status])).toEqual([
+      ["tests", "passed"],
+      ["backend-comments", "unknown"],
+    ]);
+    const evidence = JSON.parse(
+      fs.readFileSync(path.join(taskPath, "evidence.json"), "utf8"),
+    ) as { status: string; evaluation_status: string; evaluations: unknown[] };
+    expect(evidence.status).toBe("passed");
+    expect(evidence.evaluation_status).toBe("blocked");
+    expect(evidence.evaluations).toHaveLength(2);
+  });
+
+  it("lets verify consume passed unified policy evaluations", async () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-evaluate-gate-"));
+    process.chdir(root);
+    execFileSync("git", ["init", "-q"]);
+    execFileSync("git", ["config", "user.email", "test@example.com"]);
+    execFileSync("git", ["config", "user.name", "BSCF tests"]);
+    const task = ".bscf/tasks/12-19-evaluate-gate";
+    const taskPath = path.join(root, task);
+    fs.mkdirSync(taskPath, { recursive: true });
+    fs.writeFileSync(path.join(taskPath, "task.json"), JSON.stringify({ id: "evaluate-gate-task" }));
+    fs.writeFileSync(path.join(taskPath, "prd.md"), "# Evaluation gate\n");
+    fs.writeFileSync(path.join(root, "code.txt"), "base\n");
+    const acceptance = path.join(root, "acceptance.json");
+    fs.writeFileSync(acceptance, JSON.stringify({ items: [{ id: "R1", status: "passed", evidence: "evaluation" }] }));
+    const manifest = path.join(root, "manifest.json");
+    fs.writeFileSync(
+      manifest,
+      JSON.stringify({
+        documents: [],
+        policy: {
+          schema_version: 1,
+          bundle_id: "supply-backend",
+          digest: "b".repeat(64),
+          rules: [{ id: "backend-comments", enforcement: "required", digest: "c".repeat(64) }],
+          exceptions: [],
+        },
+      }),
+    );
+    execFileSync("git", ["add", "."]);
+    execFileSync("git", ["commit", "-qm", "fixture"]);
+
+    await syncContext({ task, manifest });
+    await runCheck({
+      task,
+      command: [JSON.stringify([process.execPath, "-e", "process.exit(0)"])],
+    });
+    expect(recordReview({ task, status: "passed", scope: "full" }).status).toBe("passed");
+    expect(runEvaluate({ task }).status).toBe("blocked");
+    expect(runVerify({ task, acceptance }).status).toBe("blocked");
+
+    const aiResult = path.join(root, "ai-result.json");
+    fs.writeFileSync(aiResult, JSON.stringify({ "backend-comments": { status: "passed" } }));
+    await runCheck({
+      task,
+      command: [JSON.stringify([process.execPath, "-e", "process.exit(0)"])],
+    });
+    expect(recordReview({ task, status: "passed", scope: "full" }).status).toBe("passed");
+    expect(runEvaluate({ task, ai_result: aiResult }).status).toBe("passed");
+    expect(runVerify({ task, acceptance }).status).toBe("passed");
   });
 });
 
