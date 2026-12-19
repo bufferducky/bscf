@@ -1,0 +1,25 @@
+{
+  "schema_version": 1,
+  "receipts": [
+    {
+      "stage": "planning",
+      "query": "ContextDB policy cache",
+      "bases": ["gyl-specs"],
+      "status": "hit",
+      "time": "2026-12-18T10:00:00Z",
+      "on_error": "block",
+      "rule_id": "context.required",
+      "sources": [
+        {
+          "kb_id": "gyl-specs",
+          "doc_id": "doc-policy",
+          "fragment_index": 2,
+          "document_summary": "Team policy bundle",
+          "excerpt_summary": "Required cache pinning rule",
+          "cache_file": "knowledge-cache/doc-policy.json",
+          "digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        }
+      ]
+    }
+  ]
+}

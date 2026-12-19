@@ -1,0 +1,22 @@
+{
+  "schema_version": 1,
+  "doc_id": "doc-policy",
+  "page": 0,
+  "page_count": 1,
+  "chunks": [
+    {
+      "doc_id": "doc-policy",
+      "index": 0,
+      "total": 3,
+      "text": "first",
+      "digest": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    },
+    {
+      "doc_id": "doc-policy",
+      "index": 2,
+      "total": 3,
+      "text": "third",
+      "digest": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+    }
+  ]
+}

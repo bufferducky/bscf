@@ -17,6 +17,11 @@
       "import": "./dist/channel/index.js",
       "default": "./dist/channel/index.js"
     },
+    "./contextdb": {
+      "types": "./dist/contextdb/index.d.ts",
+      "import": "./dist/contextdb/index.js",
+      "default": "./dist/contextdb/index.js"
+    },
     "./mem": {
       "types": "./dist/mem/index.d.ts",
       "import": "./dist/mem/index.js",

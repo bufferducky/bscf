@@ -1,0 +1,45 @@
+{
+  "schema_version": 1,
+  "task_id": "task-demo",
+  "phase": "planning",
+  "repositories": {
+    ".": {
+      "base": "abc123",
+      "scope": ["packages/core/src/contextdb"],
+      "fingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+    }
+  },
+  "policy": {
+    "authority": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+    "bundle_digests": {
+      "core": "ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    },
+    "enforcement": {
+      "context.required": "1111111111111111111111111111111111111111111111111111111111111111"
+    },
+    "exceptions": [
+      {
+        "rule_id": "context.optional",
+        "owner": "ys",
+        "expires_at": "2026-12-31T00:00:00Z",
+        "reason": "fixture"
+      }
+    ]
+  },
+  "planning": {
+    "receipt": "2222222222222222222222222222222222222222222222222222222222222222",
+    "artifact_digest": "3333333333333333333333333333333333333333333333333333333333333333"
+  },
+  "review": {
+    "snapshot": "4444444444444444444444444444444444444444444444444444444444444444",
+    "receipt": "5555555555555555555555555555555555555555555555555555555555555555"
+  },
+  "verify": {
+    "status": "pending",
+    "snapshot": null
+  },
+  "offline": {
+    "cache_only": false,
+    "reason": null
+  }
+}

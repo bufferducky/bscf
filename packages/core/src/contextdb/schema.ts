@@ -1,0 +1,619 @@
+/**
+ * Versioned, JSON-only contracts shared by ContextDB adapters, task-side
+ * state, and review evidence.
+ *
+ * The core package owns the shape and validation of these files. It does not
+ * know how a CLI displays failures or how a remote ContextDB is queried.
+ */
+
+export const CONTEXTDB_SCHEMA_VERSION = 1 as const;
+
+export type ContextDbStage = "planning" | "review" | "verify";
+export type ContextDbReceiptStatus = "hit" | "empty" | "error";
+export type ContextDbErrorPolicy = "block" | "continue" | "cache_only";
+export type EvidenceStatus = "pending" | "passed" | "blocked";
+
+export interface ContextDbDocumentSource {
+  kb_id: string;
+  doc_id: string;
+  fragment_index: number | null;
+  document_summary: string;
+  excerpt_summary: string | null;
+  cache_file: string | null;
+  digest: string;
+}
+
+export interface ContextDbReceipt {
+  stage: ContextDbStage;
+  query: string;
+  bases: string[];
+  status: ContextDbReceiptStatus;
+  time: string;
+  on_error: ContextDbErrorPolicy;
+  rule_id: string;
+  sources: ContextDbDocumentSource[];
+}
+
+export interface KnowledgeReceiptsDocument {
+  schema_version: typeof CONTEXTDB_SCHEMA_VERSION;
+  receipts: ContextDbReceipt[];
+}
+
+export interface RepositoryFlowState {
+  base: string;
+  scope: string[];
+  fingerprint: string;
+}
+
+export interface PolicyException {
+  rule_id: string;
+  owner: string;
+  expires_at: string;
+  reason: string;
+}
+
+export interface FlowPolicyState {
+  authority: string;
+  bundle_digests: Record<string, string>;
+  enforcement: Record<string, string>;
+  exceptions: PolicyException[];
+}
+
+export interface FlowState {
+  schema_version: typeof CONTEXTDB_SCHEMA_VERSION;
+  task_id: string;
+  phase: ContextDbStage;
+  repositories: Record<string, RepositoryFlowState>;
+  policy: FlowPolicyState;
+  planning: {
+    receipt: string;
+    artifact_digest: string;
+  };
+  review: {
+    snapshot: string;
+    receipt: string;
+  };
+  verify: {
+    status: EvidenceStatus;
+    snapshot: string | null;
+  };
+  offline: {
+    cache_only: boolean;
+    reason: string | null;
+  };
+}
+
+export interface ContextDbDocumentChunk {
+  doc_id: string;
+  index: number;
+  total: number;
+  text: string;
+  digest: string;
+}
+
+export interface ContextDbDocumentPage {
+  schema_version: typeof CONTEXTDB_SCHEMA_VERSION;
+  doc_id: string;
+  page: number;
+  page_count: number;
+  chunks: ContextDbDocumentChunk[];
+}
+
+export interface EvidenceTest {
+  name: string;
+  command: string;
+  status: EvidenceStatus;
+  duration_ms: number | null;
+}
+
+export interface EvidencePlugin {
+  id: string;
+  version: string;
+  digest: string;
+  status: EvidenceStatus;
+  findings: string[];
+}
+
+export interface EvidenceWarning {
+  id: string;
+  status: "open" | "acknowledged" | "resolved";
+  reason: string | null;
+}
+
+export interface EvidenceIndex {
+  schema_version: typeof CONTEXTDB_SCHEMA_VERSION;
+  task_id: string;
+  status: EvidenceStatus;
+  current_run: string | null;
+  input_digest: string | null;
+  contextdb: {
+    receipts_digest: string | null;
+    policy_digest: string | null;
+    cache_digests: Record<string, string>;
+  };
+  snapshot: string | null;
+  tests: EvidenceTest[];
+  plugins: EvidencePlugin[];
+  warnings: EvidenceWarning[];
+}
+
+export interface SchemaResult<T> {
+  success: true;
+  data: T;
+}
+
+export interface SchemaErrorResult {
+  success: false;
+  error: Error;
+}
+
+export interface Schema<T> {
+  parse(input: unknown): T;
+  safeParse(input: unknown): SchemaResult<T> | SchemaErrorResult;
+}
+
+export const knowledgeReceiptsSchema: Schema<KnowledgeReceiptsDocument> =
+  createSchema(parseKnowledgeReceipts);
+
+export const flowStateSchema: Schema<FlowState> = createSchema(parseFlowState);
+
+export const documentPageSchema: Schema<ContextDbDocumentPage> = createSchema(
+  parseDocumentPage,
+);
+
+export const evidenceIndexSchema: Schema<EvidenceIndex> = createSchema(
+  parseEvidenceIndex,
+);
+
+function createSchema<T>(parser: (input: unknown) => T): Schema<T> {
+  return {
+    parse: parser,
+    safeParse(input: unknown): SchemaResult<T> | SchemaErrorResult {
+      try {
+        return { success: true, data: parser(input) };
+      } catch (error) {
+        return {
+          success: false,
+          error: error instanceof Error ? error : new Error(String(error)),
+        };
+      }
+    },
+  };
+}
+
+function parseKnowledgeReceipts(input: unknown): KnowledgeReceiptsDocument {
+  const object = requireObject(input, "knowledge receipts");
+  requireVersion(object, "knowledge receipts");
+  const receipts = requireArray(object.receipts, "knowledge receipts.receipts");
+  return {
+    schema_version: CONTEXTDB_SCHEMA_VERSION,
+    receipts: receipts.map((receipt, index) =>
+      parseReceipt(receipt, `knowledge receipts.receipts[${index}]`),
+    ),
+  };
+}
+
+function parseReceipt(input: unknown, label: string): ContextDbReceipt {
+  const object = requireObject(input, label);
+  const query = requireNonEmptyString(object.query, `${label}.query`);
+  const queryWords = query.split(/\s+/u).length;
+  if (query.length > 100) {
+    throw new Error(`${label}.query must be at most 100 characters`);
+  }
+  if (queryWords > 5) {
+    throw new Error(`${label}.query must contain at most 5 words`);
+  }
+  return {
+    stage: requireEnum(
+      object.stage,
+      ["planning", "review", "verify"],
+      `${label}.stage`,
+    ),
+    query,
+    bases: requireStringArray(object.bases, `${label}.bases`),
+    status: requireEnum(
+      object.status,
+      ["hit", "empty", "error"],
+      `${label}.status`,
+    ),
+    time: requireNonEmptyString(object.time, `${label}.time`),
+    on_error: requireEnum(
+      object.on_error,
+      ["block", "continue", "cache_only"],
+      `${label}.on_error`,
+    ),
+    rule_id: requireNonEmptyString(object.rule_id, `${label}.rule_id`),
+    sources: requireArray(object.sources, `${label}.sources`).map((source, index) =>
+      parseDocumentSource(source, `${label}.sources[${index}]`),
+    ),
+  };
+}
+
+function parseDocumentSource(
+  input: unknown,
+  label: string,
+): ContextDbDocumentSource {
+  const object = requireObject(input, label);
+  return {
+    kb_id: requireNonEmptyString(object.kb_id, `${label}.kb_id`),
+    doc_id: requireNonEmptyString(object.doc_id, `${label}.doc_id`),
+    fragment_index: requireNullableInteger(
+      object.fragment_index,
+      `${label}.fragment_index`,
+    ),
+    document_summary: requireNonEmptyString(
+      object.document_summary,
+      `${label}.document_summary`,
+    ),
+    excerpt_summary: requireNullableString(
+      object.excerpt_summary,
+      `${label}.excerpt_summary`,
+    ),
+    cache_file: requireNullableString(object.cache_file, `${label}.cache_file`),
+    digest: requireDigest(object.digest, `${label}.digest`),
+  };
+}
+
+function parseFlowState(input: unknown): FlowState {
+  const object = requireObject(input, "flow state");
+  requireVersion(object, "flow state");
+  const repositories = requireObject(object.repositories, "flow state.repositories");
+  const repositoryState: Record<string, RepositoryFlowState> = {};
+  for (const [name, value] of Object.entries(repositories)) {
+    const repository = requireObject(value, `flow state.repositories.${name}`);
+    repositoryState[name] = {
+      base: requireNonEmptyString(
+        repository.base,
+        `flow state.repositories.${name}.base`,
+      ),
+      scope: requireStringArray(
+        repository.scope,
+        `flow state.repositories.${name}.scope`,
+      ),
+      fingerprint: requireDigest(
+        repository.fingerprint,
+        `flow state.repositories.${name}.fingerprint`,
+      ),
+    };
+  }
+  return {
+    schema_version: CONTEXTDB_SCHEMA_VERSION,
+    task_id: requireNonEmptyString(object.task_id, "flow state.task_id"),
+    phase: requireEnum(object.phase, ["planning", "review", "verify"], "flow state.phase"),
+    repositories: repositoryState,
+    policy: parsePolicyState(object.policy),
+    planning: parseDigestPair(object.planning, "flow state.planning", "receipt"),
+    review: parseReviewState(object.review),
+    verify: parseVerifyState(object.verify),
+    offline: parseOfflineState(object.offline),
+  };
+}
+
+function parsePolicyState(input: unknown): FlowPolicyState {
+  const object = requireObject(input, "flow state.policy");
+  const bundleDigests = parseDigestMap(
+    object.bundle_digests,
+    "flow state.policy.bundle_digests",
+  );
+  const enforcement = parseDigestMap(
+    object.enforcement,
+    "flow state.policy.enforcement",
+  );
+  const exceptions = requireArray(
+    object.exceptions,
+    "flow state.policy.exceptions",
+  ).map((exception, index) => {
+    const item = requireObject(
+      exception,
+      `flow state.policy.exceptions[${index}]`,
+    );
+    return {
+      rule_id: requireNonEmptyString(
+        item.rule_id,
+        `flow state.policy.exceptions[${index}].rule_id`,
+      ),
+      owner: requireNonEmptyString(
+        item.owner,
+        `flow state.policy.exceptions[${index}].owner`,
+      ),
+      expires_at: requireNonEmptyString(
+        item.expires_at,
+        `flow state.policy.exceptions[${index}].expires_at`,
+      ),
+      reason: requireNonEmptyString(
+        item.reason,
+        `flow state.policy.exceptions[${index}].reason`,
+      ),
+    } satisfies PolicyException;
+  });
+  return {
+    authority: requireDigest(object.authority, "flow state.policy.authority"),
+    bundle_digests: bundleDigests,
+    enforcement,
+    exceptions,
+  };
+}
+
+function parseDigestPair(
+  input: unknown,
+  label: string,
+  firstKey: "receipt",
+): { receipt: string; artifact_digest: string } {
+  const object = requireObject(input, label);
+  return {
+    [firstKey]: requireDigest(object[firstKey], `${label}.${firstKey}`),
+    artifact_digest: requireDigest(object.artifact_digest, `${label}.artifact_digest`),
+  };
+}
+
+function parseReviewState(input: unknown): FlowState["review"] {
+  const object = requireObject(input, "flow state.review");
+  return {
+    snapshot: requireDigest(object.snapshot, "flow state.review.snapshot"),
+    receipt: requireDigest(object.receipt, "flow state.review.receipt"),
+  };
+}
+
+function parseVerifyState(input: unknown): FlowState["verify"] {
+  const object = requireObject(input, "flow state.verify");
+  return {
+    status: requireEnum(
+      object.status,
+      ["pending", "passed", "blocked"],
+      "flow state.verify.status",
+    ),
+    snapshot: requireNullableDigest(object.snapshot, "flow state.verify.snapshot"),
+  };
+}
+
+function parseOfflineState(input: unknown): FlowState["offline"] {
+  const object = requireObject(input, "flow state.offline");
+  return {
+    cache_only: requireBoolean(object.cache_only, "flow state.offline.cache_only"),
+    reason: requireNullableString(object.reason, "flow state.offline.reason"),
+  };
+}
+
+function parseDocumentPage(input: unknown): ContextDbDocumentPage {
+  const object = requireObject(input, "document page");
+  requireVersion(object, "document page");
+  const docId = requireNonEmptyString(object.doc_id, "document page.doc_id");
+  const page = requireNonNegativeInteger(object.page, "document page.page");
+  const pageCount = requirePositiveInteger(
+    object.page_count,
+    "document page.page_count",
+  );
+  if (page >= pageCount) {
+    throw new Error("document page.page must be less than page_count");
+  }
+  const chunks = requireArray(object.chunks, "document page.chunks").map(
+    (chunk, index) => parseDocumentChunk(chunk, `document page.chunks[${index}]`),
+  );
+  for (let index = 1; index < chunks.length; index += 1) {
+    if (chunks[index]?.index !== chunks[index - 1]?.index + 1) {
+      throw new Error("document page.chunks must have contiguous indexes");
+    }
+  }
+  if (chunks.some((chunk) => chunk.doc_id !== docId)) {
+    throw new Error("document page chunks must use the page doc_id");
+  }
+  return {
+    schema_version: CONTEXTDB_SCHEMA_VERSION,
+    doc_id: docId,
+    page,
+    page_count: pageCount,
+    chunks,
+  };
+}
+
+function parseDocumentChunk(
+  input: unknown,
+  label: string,
+): ContextDbDocumentChunk {
+  const object = requireObject(input, label);
+  const total = requirePositiveInteger(object.total, `${label}.total`);
+  const index = requireNonNegativeInteger(object.index, `${label}.index`);
+  if (index >= total) {
+    throw new Error(`${label}.index must be less than total`);
+  }
+  return {
+    doc_id: requireNonEmptyString(object.doc_id, `${label}.doc_id`),
+    index,
+    total,
+    text: requireNonEmptyString(object.text, `${label}.text`),
+    digest: requireDigest(object.digest, `${label}.digest`),
+  };
+}
+
+function parseEvidenceIndex(input: unknown): EvidenceIndex {
+  const object = requireObject(input, "evidence index");
+  requireVersion(object, "evidence index");
+  const contextdb = requireObject(object.contextdb, "evidence index.contextdb");
+  return {
+    schema_version: CONTEXTDB_SCHEMA_VERSION,
+    task_id: requireNonEmptyString(object.task_id, "evidence index.task_id"),
+    status: requireEnum(
+      object.status,
+      ["pending", "passed", "blocked"],
+      "evidence index.status",
+    ),
+    current_run: requireNullableString(
+      object.current_run,
+      "evidence index.current_run",
+    ),
+    input_digest: requireNullableDigest(
+      object.input_digest,
+      "evidence index.input_digest",
+    ),
+    contextdb: {
+      receipts_digest: requireNullableDigest(
+        contextdb.receipts_digest,
+        "evidence index.contextdb.receipts_digest",
+      ),
+      policy_digest: requireNullableDigest(
+        contextdb.policy_digest,
+        "evidence index.contextdb.policy_digest",
+      ),
+      cache_digests: parseDigestMap(
+        contextdb.cache_digests,
+        "evidence index.contextdb.cache_digests",
+      ),
+    },
+    snapshot: requireNullableDigest(object.snapshot, "evidence index.snapshot"),
+    tests: requireArray(object.tests, "evidence index.tests").map((test, index) =>
+      parseEvidenceTest(test, `evidence index.tests[${index}]`),
+    ),
+    plugins: requireArray(object.plugins, "evidence index.plugins").map(
+      (plugin, index) => parseEvidencePlugin(plugin, `evidence index.plugins[${index}]`),
+    ),
+    warnings: requireArray(object.warnings, "evidence index.warnings").map(
+      (warning, index) => parseEvidenceWarning(warning, `evidence index.warnings[${index}]`),
+    ),
+  };
+}
+
+function parseEvidenceTest(input: unknown, label: string): EvidenceTest {
+  const object = requireObject(input, label);
+  return {
+    name: requireNonEmptyString(object.name, `${label}.name`),
+    command: requireNonEmptyString(object.command, `${label}.command`),
+    status: requireEnum(object.status, ["pending", "passed", "blocked"], `${label}.status`),
+    duration_ms: requireNullableNonNegativeNumber(object.duration_ms, `${label}.duration_ms`),
+  };
+}
+
+function parseEvidencePlugin(input: unknown, label: string): EvidencePlugin {
+  const object = requireObject(input, label);
+  return {
+    id: requireNonEmptyString(object.id, `${label}.id`),
+    version: requireNonEmptyString(object.version, `${label}.version`),
+    digest: requireDigest(object.digest, `${label}.digest`),
+    status: requireEnum(object.status, ["pending", "passed", "blocked"], `${label}.status`),
+    findings: requireStringArray(object.findings, `${label}.findings`),
+  };
+}
+
+function parseEvidenceWarning(input: unknown, label: string): EvidenceWarning {
+  const object = requireObject(input, label);
+  return {
+    id: requireNonEmptyString(object.id, `${label}.id`),
+    status: requireEnum(
+      object.status,
+      ["open", "acknowledged", "resolved"],
+      `${label}.status`,
+    ),
+    reason: requireNullableString(object.reason, `${label}.reason`),
+  };
+}
+
+function parseDigestMap(input: unknown, label: string): Record<string, string> {
+  const object = requireObject(input, label);
+  const result: Record<string, string> = {};
+  for (const [key, value] of Object.entries(object)) {
+    result[key] = requireDigest(value, `${label}.${key}`);
+  }
+  return result;
+}
+
+function requireVersion(object: Record<string, unknown>, label: string): void {
+  if (object.schema_version !== CONTEXTDB_SCHEMA_VERSION) {
+    throw new Error(`${label}.schema_version must be ${CONTEXTDB_SCHEMA_VERSION}`);
+  }
+}
+
+function requireObject(input: unknown, label: string): Record<string, unknown> {
+  if (
+    input === null ||
+    typeof input !== "object" ||
+    Array.isArray(input)
+  ) {
+    throw new Error(`${label} must be a JSON object`);
+  }
+  return input as Record<string, unknown>;
+}
+
+function requireArray(input: unknown, label: string): unknown[] {
+  if (!Array.isArray(input)) throw new Error(`${label} must be an array`);
+  return input;
+}
+
+function requireStringArray(input: unknown, label: string): string[] {
+  return requireArray(input, label).map((value, index) =>
+    requireString(value, `${label}[${index}]`),
+  );
+}
+
+function requireString(input: unknown, label: string): string {
+  if (typeof input !== "string") throw new Error(`${label} must be a string`);
+  return input;
+}
+
+function requireNonEmptyString(input: unknown, label: string): string {
+  const value = requireString(input, label);
+  if (!value.trim()) throw new Error(`${label} must not be empty`);
+  return value;
+}
+
+function requireNullableString(input: unknown, label: string): string | null {
+  if (input === null) return null;
+  return requireString(input, label);
+}
+
+function requireBoolean(input: unknown, label: string): boolean {
+  if (typeof input !== "boolean") throw new Error(`${label} must be a boolean`);
+  return input;
+}
+
+function requireEnum<T extends string>(
+  input: unknown,
+  values: readonly T[],
+  label: string,
+): T {
+  if (typeof input !== "string" || !values.includes(input as T)) {
+    throw new Error(`${label} must be one of ${values.join(", ")}`);
+  }
+  return input as T;
+}
+
+function requireNonNegativeInteger(input: unknown, label: string): number {
+  if (typeof input !== "number" || !Number.isInteger(input) || input < 0) {
+    throw new Error(`${label} must be a non-negative integer`);
+  }
+  return input;
+}
+
+function requirePositiveInteger(input: unknown, label: string): number {
+  if (typeof input !== "number" || !Number.isInteger(input) || input <= 0) {
+    throw new Error(`${label} must be a positive integer`);
+  }
+  return input;
+}
+
+function requireNullableInteger(input: unknown, label: string): number | null {
+  if (input === null) return null;
+  return requireNonNegativeInteger(input, label);
+}
+
+function requireNullableNonNegativeNumber(
+  input: unknown,
+  label: string,
+): number | null {
+  if (input === null) return null;
+  if (typeof input !== "number" || !Number.isFinite(input) || input < 0) {
+    throw new Error(`${label} must be a non-negative number or null`);
+  }
+  return input;
+}
+
+function requireDigest(input: unknown, label: string): string {
+  const value = requireString(input, label);
+  if (!/^[a-f0-9]{64}$/.test(value)) {
+    throw new Error(`${label} must be a lowercase SHA-256 digest`);
+  }
+  return value;
+}
+
+function requireNullableDigest(input: unknown, label: string): string | null {
+  if (input === null) return null;
+  return requireDigest(input, label);
+}

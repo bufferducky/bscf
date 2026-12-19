@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "receipts": [
+    {
+      "stage": "verify",
+      "query": "required verify policy",
+      "bases": ["gyl-specs"],
+      "status": "error",
+      "time": "2026-12-18T10:02:00Z",
+      "on_error": "cache_only",
+      "rule_id": "context.required",
+      "sources": []
+    }
+  ]
+}

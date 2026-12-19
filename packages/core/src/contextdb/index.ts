@@ -1,0 +1,71 @@
+export type {
+  ContextDbDocumentChunk,
+  ContextDbDocumentPage,
+  ContextDbDocumentSource,
+  ContextDbErrorPolicy,
+  ContextDbReceipt,
+  ContextDbReceiptStatus,
+  ContextDbStage,
+  EvidenceIndex,
+  EvidencePlugin,
+  EvidenceStatus,
+  EvidenceTest,
+  EvidenceWarning,
+  FlowPolicyState,
+  FlowState,
+  KnowledgeReceiptsDocument,
+  PolicyException,
+  RepositoryFlowState,
+  Schema,
+} from "./schema.js";
+
+export type { JsonPrimitive, JsonValue } from "./json.js";
+export type { KnowledgeCacheEnvelope } from "./cache.js";
+
+export type {
+  KnowledgeSearchHit,
+  KnowledgeSearchOptions,
+  KnowledgeSearchRequest,
+  KnowledgeSearchResult,
+} from "./knowledge.js";
+
+export type {
+  DocumentPageReader,
+  ReadDocumentOptions,
+} from "./documents.js";
+
+export type { PolicyBundle, PolicyRule } from "./policy.js";
+
+export {
+  CONTEXTDB_SCHEMA_VERSION,
+  documentPageSchema,
+  evidenceIndexSchema,
+  flowStateSchema,
+  knowledgeReceiptsSchema,
+} from "./schema.js";
+
+export {
+  DEFAULT_KNOWLEDGE_TOP_K,
+  KnowledgeSearchError,
+  MAX_KNOWLEDGE_QUERY_CHARS,
+  MAX_KNOWLEDGE_QUERY_WORDS,
+  MAX_KNOWLEDGE_TOP_K,
+  searchKnowledge,
+  validateKnowledgeQuery,
+  validateKnowledgeTopK,
+} from "./knowledge.js";
+
+export { readDocumentChunks } from "./documents.js";
+export { policyBundleSchema } from "./policy.js";
+
+export {
+  canonicalizeJson,
+  digestJson,
+  digestText,
+  normalizeTextForDigest,
+  sha256Hex,
+} from "./digest.js";
+
+export { readJson, writeJsonAtomic } from "./storage.js";
+export { readKnowledgeCache, writeKnowledgeCache } from "./cache.js";
+export { appendKnowledgeReceipt, loadKnowledgeReceipts } from "./receipts.js";

@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "receipts": [
+    {
+      "stage": "review",
+      "query": "unrelated topic",
+      "bases": ["gyl-wiki"],
+      "status": "empty",
+      "time": "2026-12-18T10:01:00Z",
+      "on_error": "continue",
+      "rule_id": "context.optional",
+      "sources": []
+    }
+  ]
+}

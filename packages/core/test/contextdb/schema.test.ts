@@ -1,0 +1,55 @@
+import { readFileSync } from "node:fs";
+import path from "node:path";
+
+import { describe, expect, it } from "vitest";
+
+import {
+  documentPageSchema,
+  evidenceIndexSchema,
+  flowStateSchema,
+  knowledgeReceiptsSchema,
+} from "../../src/contextdb/index.js";
+
+const fixtures = path.join(import.meta.dirname, "fixtures");
+
+function loadFixture(name: string): unknown {
+  return JSON.parse(readFileSync(path.join(fixtures, name), "utf-8")) as unknown;
+}
+
+describe("ContextDB schemas", () => {
+  it("parses hit, empty, and error receipt fixtures", () => {
+    for (const name of [
+      "knowledge-receipts-hit.json",
+      "knowledge-receipts-empty.json",
+      "knowledge-receipts-error.json",
+    ]) {
+      expect(knowledgeReceiptsSchema.parse(loadFixture(name)).receipts).toHaveLength(1);
+    }
+  });
+
+  it("parses flow state and evidence fixtures", () => {
+    expect(flowStateSchema.parse(loadFixture("flow-state.json")).task_id).toBe(
+      "task-demo",
+    );
+    expect(evidenceIndexSchema.parse(loadFixture("evidence.json")).status).toBe(
+      "passed",
+    );
+  });
+
+  it("rejects a document page with a missing chunk index", () => {
+    expect(() =>
+      documentPageSchema.parse(loadFixture("document-page-missing-chunk.json")),
+    ).toThrow(/contiguous indexes/);
+  });
+
+  it("rejects a digest with the wrong format", () => {
+    const fixture = loadFixture("knowledge-receipts-hit.json") as {
+      receipts: { sources: { digest: string }[] }[];
+    };
+    const source = fixture.receipts[0]?.sources[0];
+    expect(source).toBeDefined();
+    if (source) source.digest = "not-a-digest";
+    const result = knowledgeReceiptsSchema.safeParse(fixture);
+    expect(result.success).toBe(false);
+  });
+});

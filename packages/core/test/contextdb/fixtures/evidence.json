@@ -1,0 +1,23 @@
+{
+  "schema_version": 1,
+  "task_id": "task-demo",
+  "status": "passed",
+  "current_run": "run-1",
+  "input_digest": "6666666666666666666666666666666666666666666666666666666666666666",
+  "contextdb": {
+    "receipts_digest": "7777777777777777777777777777777777777777777777777777777777777777",
+    "policy_digest": "8888888888888888888888888888888888888888888888888888888888888888",
+    "cache_digests": {}
+  },
+  "snapshot": "9999999999999999999999999999999999999999999999999999999999999999",
+  "tests": [
+    {
+      "name": "contextdb schema",
+      "command": "pnpm test",
+      "status": "passed",
+      "duration_ms": 42
+    }
+  ],
+  "plugins": [],
+  "warnings": []
+}

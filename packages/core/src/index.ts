@@ -4,4 +4,5 @@
 // recommended form for tree-shake-friendly consumption.
 
 export * from "./channel/index.js";
+export * from "./contextdb/index.js";
 export * from "./task/index.js";
