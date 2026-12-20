@@ -46,7 +46,7 @@ npm install -g "$package_dir/baisui-bscf-core-0.1.0.tgz" "$package_dir/baisui-bs
 bscf --version
 ```
 
-试用版应输出 `0.1.0`。如果短命令仍指向旧工具，用 `command -v bscf` 和 `npm ls -g --depth=0` 核对安装位置。旧版 `bs-code-flow` 占用短命令时，可先将它升级至释放别名的 0.14.1，再安装 BSCF。配套工具仍可通过 `bs-code-flow` 调用。
+试用版应输出 `0.1.0`。如果短命令不可用，用 `command -v bscf` 和 `npm ls -g --depth=0` 核对安装位置。BSCF 的检查、策略评估、审查和最终门禁统一使用 `bscf check`、`bscf evaluate`、`bscf review`、`bscf verify` 和 `bscf gate verify`。
 
 ## 2. 准备目标 Git 仓库
 

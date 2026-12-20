@@ -101,6 +101,42 @@ BLANK_CHARS = (
 )
 
 
+def sync_flow_state_phase(task_dir: Path, phase: str) -> bool:
+    """Mirror the task lifecycle phase into its ContextDB sidecar.
+
+    Older sidecars may omit the implementation phase, but they remain valid
+    when their existing phase is one of the known lifecycle values. A malformed
+    phase is reported to the caller so task transitions cannot silently leave
+    the task and sidecar inconsistent.
+    """
+    flow_path = task_dir / FILE_FLOW_STATE
+    if not flow_path.exists():
+        return True
+    data, reason = read_json_checked(flow_path)
+    if data is None:
+        problem, hint = describe_json_read_failure(flow_path, reason)
+        print(colored(f"Warning: {problem}; flow state not updated.", Colors.YELLOW), file=sys.stderr)
+        print(hint, file=sys.stderr)
+        return False
+    current = data.get("phase")
+    if current not in {"planning", "implementation", "review", "verify"}:
+        print(
+            colored(
+                f"Warning: unknown flow state phase {current!r}; flow state not updated.",
+                Colors.YELLOW,
+            ),
+            file=sys.stderr,
+        )
+        return False
+    if current == phase:
+        return True
+    data["phase"] = phase
+    if not write_json(flow_path, data):
+        print(colored(f"Warning: Failed to write {flow_path}; flow state unchanged.", Colors.YELLOW), file=sys.stderr)
+        return False
+    return True
+
+
 def strip_blank(value: str | None) -> str:
     """Return ``value`` with :data:`BLANK_CHARS` trimmed from both ends."""
     return (value or "").strip(BLANK_CHARS)
@@ -1424,6 +1460,14 @@ def cmd_archive(args: argparse.Namespace) -> int:
             ):
                 print(
                     f"Not archived: {_repo_relative_path(task_dir, repo_root)} is unchanged.",
+                    file=sys.stderr,
+                )
+                return 1
+
+            if not sync_flow_state_phase(task_dir, "verify"):
+                print(
+                    f"Not archived: {_repo_relative_path(task_dir, repo_root)} is unchanged because "
+                    "its ContextDB flow state could not be synchronized.",
                     file=sys.stderr,
                 )
                 return 1

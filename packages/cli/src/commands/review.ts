@@ -10,6 +10,7 @@ import {
   evidencePaths,
   loadEvidenceFile,
 } from "../utils/evidence.js";
+import { transitionFlowPhase } from "../utils/contextdb-state.js";
 
 export interface ReviewCommandOptions {
   task?: string;
@@ -64,6 +65,7 @@ export function recordReview(
         ? "full"
         : null;
   if (!scope) throw new Error("review scope must be full or incremental");
+  transitionFlowPhase(paths.flowState, "review");
   const blockingIssues = nonnegative(options.blockingIssues, "blocking issues");
   const validationGaps = nonnegative(options.validationGaps, "validation gaps");
   if (

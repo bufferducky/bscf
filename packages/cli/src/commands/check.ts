@@ -16,6 +16,7 @@ import {
   loadKnowledgeReceiptsFile,
   loadPins,
   loadFlowState,
+  transitionFlowPhase,
 } from "../utils/contextdb-state.js";
 import { resolveTaskDir } from "./context.js";
 import {
@@ -93,6 +94,8 @@ export async function runCheck(
   const taskId =
     typeof metadata.id === "string" ? metadata.id : path.basename(taskDir);
   const paths = initializeTaskContextState(taskDir, taskId);
+  if (metadata.status === "in_progress")
+    transitionFlowPhase(paths.flowState, "implementation");
   const commands = parseCommands(
     options.command ?? loadConfiguredCommands(root),
   );

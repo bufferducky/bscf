@@ -11,6 +11,7 @@ import { runVerify } from "./verify.js";
 import {
   initializeTaskContextState,
   loadEvidence,
+  transitionFlowPhase,
 } from "../utils/contextdb-state.js";
 
 export interface GateCommandOptions {
@@ -123,6 +124,7 @@ export async function runGate(
   }
 
   const status = errors.length === 0 ? "passed" : "blocked";
+  transitionFlowPhase(statePaths.flowState, "verify");
   const gate: EvidenceGate = {
     action: "verify",
     status,

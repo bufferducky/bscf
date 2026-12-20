@@ -9,7 +9,10 @@ import {
   evidencePaths,
   loadEvidenceFile,
 } from "../utils/evidence.js";
-import { loadFlowState } from "../utils/contextdb-state.js";
+import {
+  loadFlowState,
+  transitionFlowPhase,
+} from "../utils/contextdb-state.js";
 
 export interface VerifyCommandOptions {
   task?: string;
@@ -55,6 +58,7 @@ export function runVerify(options: VerifyCommandOptions): {
   const taskDir = resolveTaskDir(root, options.task);
   const paths = evidencePaths(taskDir);
   const evidence = loadEvidenceFile(taskDir);
+  transitionFlowPhase(paths.flowState, "verify");
   const errors: string[] = [];
   const warnings: string[] = [];
   const task = JSON.parse(fs.readFileSync(paths.task, "utf8")) as {

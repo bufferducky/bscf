@@ -8,7 +8,11 @@
 
 export const CONTEXTDB_SCHEMA_VERSION = 1 as const;
 
-export type ContextDbStage = "planning" | "review" | "verify";
+export type ContextDbStage =
+  | "planning"
+  | "implementation"
+  | "review"
+  | "verify";
 export type ContextDbReceiptStatus = "hit" | "empty" | "error";
 export type ContextDbErrorPolicy = "block" | "continue" | "cache_only";
 export type ContextDbReceiptErrorKind =
@@ -379,7 +383,11 @@ function parseFlowState(input: unknown): FlowState {
   return {
     schema_version: CONTEXTDB_SCHEMA_VERSION,
     task_id: requireNonEmptyString(object.task_id, "flow state.task_id"),
-    phase: requireEnum(object.phase, ["planning", "review", "verify"], "flow state.phase"),
+    phase: requireEnum(
+      object.phase,
+      ["planning", "implementation", "review", "verify"],
+      "flow state.phase",
+    ),
     repositories: repositoryState,
     policy: parsePolicyState(object.policy),
     planning: parseDigestPair(object.planning, "flow state.planning", "receipt"),

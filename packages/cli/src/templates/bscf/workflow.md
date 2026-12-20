@@ -79,6 +79,20 @@ python3 ./.bscf/scripts/task.py create-pr [name] [--dry-run]
 
 ### Workspace System
 
+### Unified Verification and Lifecycle State
+
+BSCF is the only active workflow entry. ContextDB supplies the current policy
+and task evidence. `bscf check` runs project commands and trusted plugins,
+`bscf evaluate` aggregates those results into `EvaluationRecord` values,
+`bscf review` records the review judgment, and `bscf verify` or `bscf gate
+verify` enforces evidence freshness and PRD acceptance before delivery.
+
+Task lifecycle state is mirrored in the ContextDB sidecar. A task in
+`planning` uses `flow-state.phase=planning`. A task in `in_progress` uses
+`flow-state.phase=implementation`. Review and final verification use
+`review` and `verify`. Required unknown or failed rules block delivery, while
+optional warnings follow the policy's warning handling.
+
 Records every AI session for cross-session tracking under `.bscf/workspace/<developer>/`.
 
 - `journal-N.md` — session log. **Max 2000 lines per file**; a new `journal-(N+1).md` is auto-created when exceeded.

@@ -11,6 +11,7 @@ import {
   type FlowState,
   type KnowledgeReceiptsDocument,
   type PolicyBundle,
+  type ContextDbStage,
 } from "@baisui/bscf-core/contextdb";
 import { DIR_NAMES, FILE_NAMES } from "../constants/paths.js";
 
@@ -152,6 +153,24 @@ export function updateOfflineState(
     ...current,
     offline: { cache_only: cacheOnly, reason },
   };
+  writeJsonAtomic(filePath, flowStateSchema.parse(next));
+  return next;
+}
+
+/**
+ * 将任务生命周期阶段写入唯一的 ContextDB flow-state sidecar。
+ *
+ * task.py 负责主任务状态，CLI 负责证据阶段。两者都通过这个 helper
+ * 写入 phase，避免 check、review、verify 和 gate 各自维护一份状态映射。
+ */
+export function transitionFlowPhase(
+  filePath: string,
+  phase: ContextDbStage,
+): FlowState {
+  const current = loadFlowState(filePath);
+  if (!current) throw new Error(`Missing or invalid flow state: ${filePath}`);
+  if (current.phase === phase) return current;
+  const next: FlowState = { ...current, phase };
   writeJsonAtomic(filePath, flowStateSchema.parse(next));
   return next;
 }

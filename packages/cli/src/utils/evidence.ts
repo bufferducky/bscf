@@ -78,10 +78,14 @@ export function buildEvidenceInput(
   plugins: EvidencePlugin[],
 ): EvidenceInput {
   const paths = evidencePaths(taskDir);
+  const flowState = loadFlowState(paths.flowState);
   return {
     task: readTaskJson(taskDir),
     artifacts: readArtifactDigests(taskDir),
-    flow_state: loadFlowState(paths.flowState),
+    // Lifecycle transitions are recorded separately from check freshness.
+    // Moving from implementation to review or verify must not invalidate the
+    // commands and policy evidence produced for the same task snapshot.
+    flow_state: flowState ? { ...flowState, phase: "lifecycle" } : null,
     receipts: loadKnowledgeReceiptsFile(paths.receipts),
     pins: loadPins(paths.pins),
     snapshot: repositorySnapshot(root),

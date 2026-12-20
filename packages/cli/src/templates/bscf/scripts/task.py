@@ -67,6 +67,7 @@ from common.task_store import (
     cmd_set_meta,
     cmd_add_subtask,
     cmd_remove_subtask,
+    sync_flow_state_phase,
 )
 from common.task_context import (
     cmd_add_context,
@@ -108,6 +109,11 @@ def _record_start_state(
         return
 
     applied: list[str] = []
+
+    if data.get("status") in {"planning", "in_progress"} and not sync_flow_state_phase(
+        task_json_path.parent, "implementation"
+    ):
+        return
 
     if data.get("status") == "planning":
         data["status"] = "in_progress"
