@@ -1,54 +1,72 @@
 # BSCF
 
-BSCF gives a project an AI-assisted workflow for planning, implementation, review, and resuming work in a new session. The team pilot uses Codex.
+[快速入门](QUICKSTART.md) · [系统讲解](GUIDE.md)
 
-[简体中文](README_CN.md)
+BSCF 是一套把 AI 开发流程落到项目文件里的工具。团队可以把编码约定、这次要做什么、如何验证、做到哪一步分别记录下来。编码助手在当前任务里按需读取这些内容，开发者在换会话、交接或审查时也能直接查阅。当前团队试用以 Codex 为主。
 
-## Install the pilot
+例如，项目的测试命令可以写进规范，某次接口改动需要覆盖的异常场景写进任务需求，最终运行结果写进审查记录。下一次改动仍可复用测试规范，接手人也能从旧任务查清当时验证了哪些场景。
 
-Build and pack the two packages with Node.js, pnpm, and Python 3.9 or newer available:
+## 用 BSCF 能做什么
+
+| 场景 | 用法 |
+| --- | --- |
+| 给存量仓库接入 AI 开发流程 | 从现有代码和检查命令提炼第一版项目规范，选一个范围小的任务验证规范能否指导实施与审查。 |
+| 交付多步骤变更 | 先确认目标、范围和验收条件，复杂任务再记录设计与实施计划。等规划通过后进入实施。 |
+| 暂停任务或换会话继续 | 指明已有任务，让助手根据需求、当前状态、代码差异和审查结果决定下一步。 |
+| 收敛反复出现的审查意见 | 把有代表性的约定写入相关包的规范，注明适用条件、已有代码示例和可执行的检查。 |
+| 对交付结果做可追溯的复核 | 记录实际跑过的命令和审查结论。需要共享知识库与结构化规则时，可接入 ContextDB 和显式交付门禁。 |
+
+## 开始使用
+
+BSCF 的 CLI 安装与项目初始化是两步。CLI 需要 Node.js 18.17 或更新版本，项目脚本需要 Python 3.9 或更新版本。建议在 Git 仓库中练习，并提前准备好 Codex。0.1.0 试用版可从同版本的 CLI、Core 两份本地包安装，也可从源码构建。 [安装步骤和常见问题](QUICKSTART.md#1-安装命令行工具)
+
+安装后在**要接入 BSCF 的项目根目录**执行，替换示例路径与开发者名。
 
 ```sh
-pnpm install --frozen-lockfile
-pnpm build
-pnpm --filter @baisui/bscf-core pack --pack-destination /path/to/packages
-pnpm --filter @baisui/bscf pack --pack-destination /path/to/packages
-```
-
-If `bscf` still resolves to `bs-code-flow`, install the companion package that removes the short alias first. The companion tool still runs as `bs-code-flow`.
-
-```sh
-npm install -g /path/to/packages/baisui-bs-code-flow-0.14.1.tgz
-npm install -g /path/to/packages/baisui-bscf-core-0.1.0.tgz /path/to/packages/baisui-bscf-0.1.0.tgz
+cd /path/to/your-project
 bscf --version
+bscf init --codex --user your-name --yes
+python3 ./.bscf/scripts/get_context.py
 ```
 
-npm downloads ordinary third-party dependencies from your configured registry or uses its cache. Both BSCF packages are provided by the local archives.
+在目标项目中新开 Codex 会话。第一次接入时，处理 `00-bootstrap-guidelines` 引导任务，先写下这个仓库真实使用的目录约定、测试命令或审查规则，再挑一个小改动开始练习。 [初始化和首次任务](QUICKSTART.md)
 
-## Use BSCF in a project
+### 按使用时机找入口
 
-```sh
-cd /path/to/new-project
-bscf init --codex
-```
+| 使用时机 | 在 Codex 中怎么做 |
+| --- | --- |
+| 第一次维护项目规范 | 使用 `$bscf-spec-bootstrap`，请助手从已有代码和检查脚本提炼规范。 |
+| 开始一项需要规划的变更 | 描述目标和验收方式，用 `$bscf-brainstorm` 梳理需求，分别确认建任务和开始实施。 |
+| 继续已有任务 | 给出任务名或目录，使用 `$bscf-continue` 定位下一步。 |
+| 实施完毕，准备交付 | 对照 PRD 和规范审查实际差异，查看测试和验证结果，处理阻塞项。 |
+| 已完成交付，准备结束会话 | 调用 `$bscf-finish-work`，归档已完成的任务并记录开发者日志。 |
 
-Open a new Codex session in that project. The generated `.bscf/workflow.md` describes each phase. Project guidance lives in `.bscf/spec/`. BSCF installs `bscf-*` skills under `.agents/skills/` and project hooks under `.codex/`. Start with `$bscf-brainstorm` or use `$bscf-continue` to resume a task. Approve the project hooks in Codex if prompted.
+可以用改动范围和验收方式判断是否建任务。了解一个配置项、修正一处文档错字，通常直接处理即可。涉及多个模块、需要评审设计或可能交给同事续办的改动，适合先用任务目录记下范围和验收条件。已有任务时，给出任务目录和所在分支，直接续办。
 
-The `native` workflow and blank specification scaffolding are included in the package. To install other templates, provide a registry you control or trust:
+## 在哪里找到项目资料
 
-```sh
-bscf init --codex --registry gh:your-org/templates --template project-spec
-bscf workflow --list --workflow-source gh:your-org/templates
-```
+| 路径 | 用途 |
+| --- | --- |
+| `AGENTS.md` | 项目入口，引导 Codex 找到工作流和规范。 |
+| `.bscf/workflow.md` | 项目采用的工作流，包括每个阶段需要完成的步骤。 |
+| `.bscf/spec/` | 可跨任务复用的项目规范。多包仓库可以按包和技术层组织。 |
+| `.bscf/tasks/` | 当前任务及归档。这里保存需求、计划、任务状态和相关审查记录。 |
+| `.bscf/workspace/` | 按开发者整理的会话日志与索引。 |
+| `.agents/skills/`、`.codex/` | Codex 的技能、代理配置与钩子等接入文件。 |
 
-See `bscf init --help` for the other available platform flags. Codex is the pilot's live-tested client.
+规范适合记录长期有效的约定，需求和验证记录适合跟随具体任务。会话日志保留变更摘要和交接信息。 [目录、任务状态与上下文如何配合](GUIDE.md)
 
-## Update and uninstall
+试用是否跑通，可以用一项小改动来判断。新成员能找到实际适用的规范，按说明跑完一次项目检查，并能从任务目录查到验收结论和工作分支。需要跨包交付或复用审查证据时，再使用系统讲解里的相应步骤。 [完成第一项任务](QUICKSTART.md#5-规划并完成第一个任务)
 
-Install the next pair of archives, then run `bscf update --dry-run` and `bscf update` in an existing BSCF project. The pilot starts from a fresh install. Save any old project data you want to retain before switching environments.
+## 团队使用与维护
 
-Run `bscf uninstall --dry-run` before uninstalling. Uninstall removes the project's entire `.bscf/` directory, including tasks, specifications, and journals. Save those files before proceeding.
+- **已有项目增加成员**。新成员用自己的 `--user` 完成本地接入，再按入组指引了解团队规范和验证命令。开发者身份和当前会话指针保存在本地，团队按仓库约定管理共享规范、任务与日志。 [加入已有项目](QUICKSTART.md#加入已有-bscf-项目)
+- **更新项目**。先更新本机 CLI 和 Core，再在每个目标项目中运行 `bscf update --dry-run`。确认托管文件的变化后执行 `bscf update`。
+- **接入其他工具和模板**。平台选项见 `bscf init --help`。安装包自带 `native` 工作流及空白规范骨架，额外模板可以显式指定团队维护的来源。
+- **卸载项目接入**。先用 `bscf uninstall --dry-run` 查看路径。正式卸载会移除整个 `.bscf/`，需要保留的任务、规范和日志应提前备份。 [更新、迁移与卸载](GUIDE.md#7-维护项目接入)
 
-## License and origin
+## 源码和许可
 
-BSCF is based on [Trellis by Mindfold](https://github.com/mindfold-ai/Trellis). See [COPYRIGHT](COPYRIGHT), [LICENSE](LICENSE), and the [upstream archive](archive/README.md).
+CLI 提供命令、平台适配和可安装模板。Core 提供任务、频道、会话与 ContextDB 的共享逻辑。源码仓库使用 pnpm 工作区，运行 `pnpm build` 构建两个包，运行 `pnpm test` 执行测试。 [CLI 源码](packages/cli/) · [Core 源码](packages/core/)
+
+BSCF 基于 Mindfold 的 Trellis 二次开发。本仓库文档按 BSCF 的命令和默认配置编写。 [Trellis 分叉基线](https://github.com/mindfold-ai/Trellis/tree/f089cb3286071199e84118dee86b6d76aab032f1) · [版权声明](COPYRIGHT) · [许可证](LICENSE)
