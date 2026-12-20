@@ -14,6 +14,12 @@ import {
   type ContextDbStage,
 } from "@baisui/bscf-core/contextdb";
 import { DIR_NAMES, FILE_NAMES } from "../constants/paths.js";
+import {
+  repositoryBranch,
+  repositoryFingerprint,
+  repositoryHead,
+  resolveTaskRepositories,
+} from "./workspace-repositories.js";
 
 export const ZERO_DIGEST = "0".repeat(64);
 
@@ -115,6 +121,48 @@ export function initializeTaskContextState(
   writeIfMissing(paths.evidence, createInitialEvidence(taskId));
   writeIfMissing(paths.pins, createInitialPins());
   return paths;
+}
+
+export function ensureTaskRepositories(
+  taskDir: string,
+  workspaceRoot: string,
+): FlowState {
+  const paths = getTaskContextPaths(taskDir);
+  const current = loadFlowState(paths.flowState);
+  if (!current)
+    throw new Error(`Missing or invalid flow state: ${paths.flowState}`);
+  const task = JSON.parse(
+    fs.readFileSync(path.join(taskDir, FILE_NAMES.TASK_JSON), "utf8"),
+  ) as { id?: unknown };
+  const owner = typeof task.id === "string" ? task.id : path.basename(taskDir);
+  const leaseUntil = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
+  const repositories = resolveTaskRepositories(workspaceRoot, taskDir);
+  const nextRepositories = { ...current.repositories };
+  for (const repository of repositories) {
+    if (nextRepositories[repository.id]) {
+      if (nextRepositories[repository.id].lock?.owner === null) {
+        nextRepositories[repository.id] = {
+          ...nextRepositories[repository.id],
+          lock: { owner, lease_until: leaseUntil },
+        };
+      }
+      continue;
+    }
+    const fingerprint = repositoryFingerprint(repository.gitRoot);
+    nextRepositories[repository.id] = {
+      path: repository.path,
+      base: repositoryHead(repository.gitRoot),
+      branch: repositoryBranch(repository.gitRoot),
+      baseline_dirty_fingerprint: fingerprint,
+      scope: repository.scope ?? [],
+      fingerprint,
+      status: "planned",
+      lock: { owner, lease_until: leaseUntil },
+    };
+  }
+  const next: FlowState = { ...current, repositories: nextRepositories };
+  writeJsonAtomic(paths.flowState, flowStateSchema.parse(next));
+  return next;
 }
 
 export function loadFlowState(filePath: string): FlowState | null {

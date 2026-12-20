@@ -75,6 +75,18 @@ session_auto_commit: false
 #     path: ./webapp
 #     git: true
 
+# Independent repositories under a non-Git Workspace. Tasks can select a subset
+# through task.json.repositories[]. The Workspace itself stays outside Git.
+# repositories:
+#   supply_mall_server:
+#     path: supply_mall_server
+#     type: backend
+#     role: 运营端
+#   supply_merchant_server:
+#     path: supply_merchant_server
+#     type: backend
+#     role: 商家端
+
 # Default package used when --package is not specified.
 # default_package: frontend
 

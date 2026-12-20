@@ -15,7 +15,10 @@ import {
   loadKnowledgeReceiptsFile,
   loadPins,
 } from "./contextdb-state.js";
-import { repositorySnapshot } from "./repository-snapshot.js";
+import {
+  aggregateRepositorySnapshot,
+  captureRepositorySnapshots,
+} from "./workspace-repositories.js";
 
 export interface EvidencePaths {
   task: string;
@@ -79,6 +82,7 @@ export function buildEvidenceInput(
 ): EvidenceInput {
   const paths = evidencePaths(taskDir);
   const flowState = loadFlowState(paths.flowState);
+  const repositorySnapshots = captureRepositorySnapshots(root, taskDir);
   return {
     task: readTaskJson(taskDir),
     artifacts: readArtifactDigests(taskDir),
@@ -88,7 +92,8 @@ export function buildEvidenceInput(
     flow_state: flowState ? { ...flowState, phase: "lifecycle" } : null,
     receipts: loadKnowledgeReceiptsFile(paths.receipts),
     pins: loadPins(paths.pins),
-    snapshot: repositorySnapshot(root),
+    snapshot: aggregateRepositorySnapshot(repositorySnapshots),
+    repository_snapshots: repositorySnapshots,
     checks: tests,
     plugins,
   };

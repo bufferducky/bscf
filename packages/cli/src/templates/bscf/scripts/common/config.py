@@ -305,6 +305,15 @@ def get_hooks(event: str, repo_root: Path | None = None) -> list[str]:
 # =============================================================================
 
 
+def get_repositories(repo_root: Path | None = None) -> dict[str, dict]:
+    """Read independent Git repositories declared for a Workspace."""
+    config = _load_config(repo_root)
+    repositories = config.get("repositories")
+    if not isinstance(repositories, dict):
+        return {}
+    return {name: value for name, value in repositories.items() if isinstance(value, dict)}
+
+
 def get_packages(repo_root: Path | None = None) -> dict[str, dict] | None:
     """Get monorepo package declarations.
 

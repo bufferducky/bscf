@@ -1138,6 +1138,9 @@ describe("init() integration", () => {
     expect(configContent).toContain("docs:");
     expect(configContent).toContain("path: packages/docs");
     expect(configContent).toContain("default_package:");
+    expect(configContent).toContain("repositories:");
+    expect(configContent).toContain("@bscf/cli:");
+    expect(configContent).toContain("@bscf/docs:");
   });
 
   it("#15 monorepo: bootstrap task references per-package spec paths", async () => {

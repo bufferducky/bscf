@@ -592,11 +592,15 @@ Capture evidence before running the final checks. After a repair, use a new run
 ID and repeat the applicable checks.
 
 ```bash
-python3 ./.bscf/scripts/review_evidence.py capture --task "<task-path>" --run "<unique-id>" --repo "<repo-path>" "<base-commit>" --gate "<project-relative-rule>"
+python3 ./.bscf/scripts/review_evidence.py capture --task "<task-path>" --run "<unique-id>" --gate "<project-relative-rule>"
 ```
 
-Repeat `--repo` for every affected repository and `--gate` for each applicable
-rule file. The capture includes the task artifacts, workflow, and configuration.
+When the task declares `repositories[]`, capture expands that list and snapshots
+each real Git repository. Repeat `--repo "<repo-path>" "<base-commit>"` only when
+you need to override the task scope. The Workspace root may be a non-Git
+aggregate directory and is never used as a code snapshot source. Repeat `--gate`
+for each applicable rule file. The capture includes the task artifacts, workflow,
+configuration, and per-repository snapshots.
 Each capture covers the Git-visible changes across the repository, including
 changes already committed since the base. Other concurrent changes in these
 repositories can invalidate the capture.

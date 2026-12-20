@@ -13,7 +13,7 @@ from __future__ import annotations
 
 from pathlib import Path
 
-from .config import _is_true_config_value, get_default_package, get_packages, get_spec_scope
+from .config import _is_true_config_value, get_default_package, get_packages, get_repositories, get_spec_scope
 from .paths import (
     DIR_SPEC,
     DIR_WORKFLOW,
@@ -129,6 +129,13 @@ def get_packages_section(repo_root: Path) -> str:
 
     lines: list[str] = []
     lines.append("## PACKAGES")
+    repositories = get_repositories(repo_root)
+
+    if not pkg_info and repositories:
+        lines.append("(polyrepo Workspace)")
+        for repo_id, repo in repositories.items():
+            lines.append(f"- {repo_id:<16} {repo.get('path', repo_id):<20}  (git repo)")
+        return "\n".join(lines)
 
     if not pkg_info:
         lines.append("(single-repo mode)")
@@ -160,7 +167,18 @@ def get_context_packages_text(repo_root: Path | None = None) -> str:
         repo_root = get_repo_root()
 
     pkg_info = get_packages_info(repo_root)
+    repositories = get_repositories(repo_root)
     lines: list[str] = []
+
+    if not pkg_info and repositories:
+        lines.append("Polyrepo Workspace (independent Git repositories)")
+        lines.append("")
+        for repo_id, repo in repositories.items():
+            lines.append(f"### {repo_id}")
+            lines.append(f"Path: {repo.get('path', repo_id)}")
+            lines.append("Git: independent repository")
+            lines.append("")
+        return "\n".join(lines)
 
     if not pkg_info:
         spec_dir = repo_root / DIR_WORKFLOW / DIR_SPEC
@@ -216,6 +234,16 @@ def get_context_packages_json(repo_root: Path | None = None) -> dict:
         repo_root = get_repo_root()
 
     pkg_info = get_packages_info(repo_root)
+    repositories = get_repositories(repo_root)
+
+    if not pkg_info and repositories:
+        return {
+            "mode": "polyrepo",
+            "repositories": [
+                {"id": name, "path": value.get("path", name), "type": value.get("type", "backend")}
+                for name, value in repositories.items()
+            ],
+        }
 
     if not pkg_info:
         spec_dir = repo_root / DIR_WORKFLOW / DIR_SPEC

@@ -13,6 +13,7 @@ import {
 import { Command } from "commander";
 import {
   initializeTaskContextState,
+  ensureTaskRepositories,
   loadKnowledgeReceiptsFile,
   loadPins,
   loadFlowState,
@@ -24,6 +25,7 @@ import {
   evidenceInputDigest,
   readTaskJson,
 } from "../utils/evidence.js";
+import { resolveTaskRepositories } from "../utils/workspace-repositories.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -96,14 +98,49 @@ export async function runCheck(
   const paths = initializeTaskContextState(taskDir, taskId);
   if (metadata.status === "in_progress")
     transitionFlowPhase(paths.flowState, "implementation");
-  const commands = parseCommands(
-    options.command ?? loadConfiguredCommands(root),
-  );
+  ensureTaskRepositories(taskDir, root);
+  const repositories = resolveTaskRepositories(root, taskDir);
+  const commandPlan = options.command
+    ? repositories.map((repository) => ({
+        id: repository.id,
+        cwd: repository.gitRoot,
+        commands: parseCommands(options.command ?? []),
+      }))
+    : loadConfiguredRepositoryCommands(root, repositories);
   const plugins = parsePlugins(options.plugin ?? loadConfiguredPlugins(root));
   const timeout = parseTimeout(options.timeout);
   const tests: EvidenceTest[] = [];
-  for (const argv of commands)
-    tests.push(await executeCheck(root, argv, timeout));
+  for (const plan of commandPlan)
+    for (const argv of plan.commands)
+      tests.push(await executeCheck(plan.cwd, argv, timeout, plan.id));
+  const crossResults = new Map<string, EvidenceTest>();
+  for (const cross of loadConfiguredCrossChecks(root)) {
+    const blockedDependency = cross.dependsOn.find(
+      (id) => crossResults.get(id)?.status !== "passed",
+    );
+    const result = blockedDependency
+      ? {
+          name: `cross:${cross.id}`,
+          command: cross.command.join(" "),
+          status: "blocked" as const,
+          duration_ms: 0,
+        }
+      : await executeCheck(
+          cross.cwd,
+          cross.command,
+          timeout,
+          `cross:${cross.id}`,
+        );
+    let finalResult = result;
+    if (
+      cross.cleanup &&
+      !(await executeCleanup(cross.cwd, cross.cleanup, timeout))
+    ) {
+      finalResult = { ...result, status: "blocked" };
+    }
+    tests.push(finalResult);
+    crossResults.set(cross.id, finalResult);
+  }
   const pluginResults: EvidencePlugin[] = [];
   const warnings: EvidenceWarning[] = [];
   for (const plugin of plugins) {
@@ -155,6 +192,7 @@ async function executeCheck(
   root: string,
   argv: string[],
   timeout: number,
+  scope = "workspace",
 ): Promise<EvidenceTest> {
   const started = Date.now();
   const [executable, ...args] = argv;
@@ -167,14 +205,14 @@ async function executeCheck(
       encoding: "utf8",
     });
     return {
-      name: executable,
+      name: `${scope}:${executable}`,
       command: argv.join(" "),
       status: "passed",
       duration_ms: Date.now() - started,
     };
   } catch {
     return {
-      name: executable,
+      name: `${scope}:${executable}`,
       command: argv.join(" "),
       status: "blocked",
       duration_ms: Date.now() - started,
@@ -322,6 +360,131 @@ function parsePlugins(values: string[]): CheckPluginSpec[] {
       version: typeof plugin.version === "string" ? plugin.version : undefined,
       digest: typeof plugin.digest === "string" ? plugin.digest : undefined,
     };
+  });
+}
+
+interface PlannedCommands {
+  id: string;
+  cwd: string;
+  commands: string[][];
+}
+
+function loadConfiguredRepositoryCommands(
+  root: string,
+  repositories: { id: string; gitRoot: string }[],
+): PlannedCommands[] {
+  const file = path.join(root, ".bscf", "checks.json");
+  const config = fs.existsSync(file)
+    ? (JSON.parse(fs.readFileSync(file, "utf8")) as Record<string, unknown>)
+    : {};
+  const configured = config.repositories;
+  if (
+    configured &&
+    typeof configured === "object" &&
+    !Array.isArray(configured)
+  ) {
+    return repositories
+      .map((repository) => {
+        const entry = (configured as Record<string, unknown>)[repository.id];
+        const commands =
+          entry && typeof entry === "object" && !Array.isArray(entry)
+            ? (entry as Record<string, unknown>).commands
+            : entry;
+        return {
+          id: repository.id,
+          cwd: repository.gitRoot,
+          commands: parseCommandsFromUnknown(commands),
+        };
+      })
+      .filter((plan) => plan.commands.length > 0);
+  }
+  const commands = parseCommands(loadConfiguredCommands(root));
+  return repositories.length === 0
+    ? []
+    : repositories.map((repository) => ({
+        id: repository.id,
+        cwd: repository.gitRoot,
+        commands,
+      }));
+}
+
+function loadConfiguredCrossChecks(
+  root: string,
+): {
+  id: string;
+  cwd: string;
+  command: string[];
+  dependsOn: string[];
+  cleanup?: string[];
+}[] {
+  const file = path.join(root, ".bscf", "checks.json");
+  if (!fs.existsSync(file)) return [];
+  const config = JSON.parse(fs.readFileSync(file, "utf8")) as Record<
+    string,
+    unknown
+  >;
+  const values = Array.isArray(config.cross_checks) ? config.cross_checks : [];
+  return values.map((value, index) => {
+    if (!value || typeof value !== "object" || Array.isArray(value))
+      throw new Error(`cross_checks[${index}] must be an object`);
+    const item = value as Record<string, unknown>;
+    if (typeof item.id !== "string" || !Array.isArray(item.command))
+      throw new Error(`cross_checks[${index}] requires id and command`);
+    const command = item.command;
+    if (command.some((part) => typeof part !== "string" || !part))
+      throw new Error(
+        `cross_checks[${index}].command must be a non-empty argv array`,
+      );
+    const cwd =
+      typeof item.cwd === "string" ? path.resolve(root, item.cwd) : root;
+    const dependsOn = Array.isArray(item.depends_on)
+      ? item.depends_on.filter(
+          (value): value is string => typeof value === "string",
+        )
+      : [];
+    const cleanup = Array.isArray(item.cleanup)
+      ? item.cleanup.filter(
+          (value): value is string => typeof value === "string",
+        )
+      : undefined;
+    return {
+      id: item.id,
+      cwd,
+      command: command as string[],
+      dependsOn,
+      cleanup,
+    };
+  });
+}
+
+async function executeCleanup(
+  cwd: string,
+  argv: string[],
+  timeout: number,
+): Promise<boolean> {
+  const [executable, ...args] = argv;
+  if (!executable) return false;
+  try {
+    await execFileAsync(executable, args, {
+      cwd,
+      timeout,
+      maxBuffer: 2 * 1024 * 1024,
+      encoding: "utf8",
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function parseCommandsFromUnknown(value: unknown): string[][] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => {
+    if (Array.isArray(item)) return parseCommands([JSON.stringify(item)])[0];
+    if (typeof item === "string") return parseCommands([item])[0];
+    throw new Error(
+      "Repository check command must be an argv array or JSON string",
+    );
   });
 }
 

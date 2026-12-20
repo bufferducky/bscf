@@ -55,6 +55,7 @@ from common.io import (
 )
 from common.task_utils import resolve_task_dir, run_task_hooks
 from common.tasks import iter_active_tasks, children_progress
+from common.repository_registry import initialize_task_repositories
 
 # Import command handlers from split modules (also re-exports for plan.py compatibility)
 from common.task_store import (
@@ -113,6 +114,11 @@ def _record_start_state(
     if data.get("status") in {"planning", "in_progress"} and not sync_flow_state_phase(
         task_json_path.parent, "implementation"
     ):
+        return
+    try:
+        initialize_task_repositories(task_json_path.parent, repo_root)
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        print(colored(f"Error: repository baseline capture failed: {error}", Colors.RED))
         return
 
     if data.get("status") == "planning":

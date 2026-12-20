@@ -61,6 +61,9 @@ export const commonWorkflowPhase = readTemplate(
 );
 export const commonBscfConfig = readTemplate("scripts/common/bscf_config.py");
 export const commonSafeCommit = readTemplate("scripts/common/safe_commit.py");
+export const commonRepositoryRegistry = readTemplate(
+  "scripts/common/repository_registry.py",
+);
 const commonReviewSnapshot = readTemplate("scripts/common/review_snapshot.py");
 
 // Python scripts - main
@@ -115,6 +118,7 @@ export function getAllScripts(): Map<string, string> {
   scripts.set("common/workflow_phase.py", commonWorkflowPhase);
   scripts.set("common/bscf_config.py", commonBscfConfig);
   scripts.set("common/safe_commit.py", commonSafeCommit);
+  scripts.set("common/repository_registry.py", commonRepositoryRegistry);
   scripts.set("common/review_snapshot.py", commonReviewSnapshot);
 
   // Main

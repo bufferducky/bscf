@@ -14,6 +14,7 @@ import { registerReviewCommand } from "../commands/review.js";
 import { registerVerifyCommand } from "../commands/verify.js";
 import { registerGateCommand } from "../commands/gate.js";
 import { registerEvaluateCommand } from "../commands/evaluate.js";
+import { registerRepositoriesCommand } from "../commands/repositories.js";
 import {
   runWorkflowCommand,
   WorkflowCommandError,
@@ -410,5 +411,6 @@ registerReviewCommand(program);
 registerVerifyCommand(program);
 registerGateCommand(program);
 registerEvaluateCommand(program);
+registerRepositoriesCommand(program);
 
 program.parse();

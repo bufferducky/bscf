@@ -99,20 +99,23 @@ def publish_evidence(task: Path, run: str, status: str, capture: dict[str, Any],
         "input_digest": input_digest,
         "recorded_at": datetime.now(timezone.utc).isoformat(),
     }
+    cli_evidence = isinstance(current.get("current_run"), str) and current["current_run"].startswith("check-")
     evidence = {
         "schema_version": 1,
         "task_id": task_id,
-        "status": "passed" if status == "passed" else ("pending" if status == "pending" else "blocked"),
-        "current_run": run,
-        "input_digest": input_digest,
+        "status": current.get("status") if cli_evidence else ("passed" if status == "passed" else ("pending" if status == "pending" else "blocked")),
+        "current_run": current.get("current_run") if cli_evidence else run,
+        "input_digest": current.get("input_digest") if cli_evidence else input_digest,
         "contextdb": current.get("contextdb", {"receipts_digest": None, "policy_digest": None, "cache_digests": {}}),
-        "snapshot": snapshot_digest,
+        "snapshot": current.get("snapshot") if cli_evidence else snapshot_digest,
         "tests": current.get("tests", []),
         "plugins": current.get("plugins", []),
         "warnings": current.get("warnings", []),
-        "review": review,
+        "review": current.get("review") if cli_evidence else review,
         "verification": None,
     }
+    if cli_evidence:
+        evidence["external_review"] = review
     save(path, evidence)
 
 
@@ -137,10 +140,60 @@ def input_hashes(root: Path, task: Path, gates: list[str]) -> dict[str, str | No
     return inputs
 
 
+def _task_repository_args(root: Path, task: Path) -> list[tuple[str, str]]:
+    """Resolve task repositories without treating a non-Git Workspace as a repo."""
+    task_json, _ = read_json_checked(task / "task.json")
+    if isinstance(task_json, dict) and isinstance(task_json.get("repositories"), list):
+        result = []
+        for item in task_json["repositories"]:
+            if not isinstance(item, dict) or not isinstance(item.get("path"), str):
+                raise ValueError("task repositories must contain path")
+            path = (root / item["path"]).resolve()
+            result.append((str(path), "HEAD"))
+        return result
+
+    config = root / ".bscf" / "config.yaml"
+    if config.is_file():
+        lines = config.read_text(encoding="utf-8").splitlines()
+        section = False
+        current: str | None = None
+        result: list[tuple[str, str]] = []
+        for line in lines:
+            stripped = line.strip()
+            indent = len(line) - len(line.lstrip())
+            if not stripped or stripped.startswith("#"):
+                continue
+            if indent == 0:
+                section = stripped in {"repositories:", "packages:"}
+                current = None
+                continue
+            if not section:
+                continue
+            if indent == 2 and stripped.endswith(":"):
+                current = stripped[:-1]
+                continue
+            if indent >= 4 and current and stripped.startswith("path:"):
+                value = stripped.split(":", 1)[1].strip().strip("'\"")
+                result.append((str((root / value).resolve()), "HEAD"))
+        if result:
+            return result
+
+    try:
+        return [(str(repository_root(root)), "HEAD")]
+    except ValueError as exc:
+        raise ValueError(
+            "Workspace has no Git root. Declare task.repositories or .bscf/config.yaml repositories."
+        ) from exc
+
+
+def _resolved_repository_args(root: Path, task: Path, explicit: list[tuple[str, str]] | None) -> list[tuple[str, str]]:
+    return explicit if explicit else _task_repository_args(root, task)
+
 def capture(root: Path, task: Path, directory: Path, args: argparse.Namespace) -> None:
     """Freeze inputs before final checks so subsequent edits invalidate a pass."""
     run = run_directory(directory, args.run)
-    repositories = [(repository_root(Path(path)), base) for path, base in args.repo]
+    requested = _resolved_repository_args(root, task, args.repo)
+    repositories = [(repository_root(Path(path)), base) for path, base in requested]
     if len({repo for repo, _ in repositories}) != len(repositories):
         raise ValueError("List each repository once.")
     inputs = input_hashes(root, task, args.gate)
@@ -242,16 +295,20 @@ def verify(root: Path, task: Path, directory: Path, args: argparse.Namespace) ->
     for path, key in [(report, "report_sha256"), (capture_path, "capture_sha256")]:
         if not path.is_file() or result.get(key) != file_hash(path):
             raise StaleEvidence(f"Review file is missing or changed: {path.name}")
-    check_capture(root, task, directory, load(capture_path), args.repo)
+    expected = args.repo or [path for path, _ in _task_repository_args(root, task)]
+    check_capture(root, task, directory, load(capture_path), expected)
     evidence_path = local_path(task / "evidence.json")
     evidence = load_json_file(evidence_path)
     capture_digest = evidence_digest({
         "inputs": load(capture_path).get("inputs", {}),
         "repositories": load(capture_path).get("repositories", []),
     })
-    if not isinstance(evidence, dict) or evidence.get("current_run") != latest.get("run"):
+    if not isinstance(evidence, dict):
+        raise StaleEvidence("evidence.json is invalid. Run a fresh review.")
+    review_evidence = evidence.get("external_review") if isinstance(evidence.get("external_review"), dict) else evidence
+    if review_evidence.get("recorded_at") is None and evidence.get("current_run") != latest.get("run"):
         raise StaleEvidence("evidence.json is not mapped to the latest review run. Run a fresh review.")
-    if evidence.get("status") != "passed" or evidence.get("input_digest") != capture_digest:
+    if review_evidence.get("status") != "passed" or review_evidence.get("input_digest") != capture_digest:
         raise StaleEvidence("evidence.json is stale or blocked. Run a fresh review.")
     print(f"Review is current: {report}")
 
@@ -278,10 +335,10 @@ def main() -> int:
         sub.add_argument("--task", required=True, help="Task path reported by task.py current --source")
         sub.set_defaults(handler=command)
         if command is verify:
-            sub.add_argument("--repo", action="append", required=True, help="Repeat for every relevant repository")
+            sub.add_argument("--repo", action="append", required=False, help="Repeat for every relevant repository; defaults to task repositories")
         else:
             sub.add_argument("--run", required=True, help="Unique run ID")
-    commands.choices["capture"].add_argument("--repo", nargs=2, metavar=("PATH", "BASE"), action="append", required=True)
+    commands.choices["capture"].add_argument("--repo", nargs=2, metavar=("PATH", "BASE"), action="append", required=False)
     commands.choices["capture"].add_argument("--gate", action="append", default=[], help="Project-relative quality rule")
     commands.choices["record"].add_argument("--status", choices=["passed", "blocked", "read_only"], required=True)
     commands.choices["record"].add_argument("--scope", choices=["full", "incremental"], required=True)

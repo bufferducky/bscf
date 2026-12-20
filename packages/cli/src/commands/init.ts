@@ -1048,6 +1048,28 @@ const _cliFlagCheck: _AssertCliFlagsInOptions = true;
  * Write monorepo package configuration to config.yaml (non-destructive patch).
  * Appends packages: and default_package: without disturbing existing config.
  */
+function writeRepositoryRegistry(
+  cwd: string,
+  packages: DetectedPackage[],
+): void {
+  const configPath = path.join(cwd, DIR_NAMES.WORKFLOW, "config.yaml");
+  if (!fs.existsSync(configPath) || packages.length === 0) return;
+  const content = fs.readFileSync(configPath, "utf8");
+  if (/^repositories:\s*$/m.test(content)) return;
+  const lines = [
+    "",
+    "# Auto-detected independent Git repositories",
+    "repositories:",
+  ];
+  for (const pkg of packages) {
+    lines.push(`  ${pkg.name}:`);
+    lines.push(`    path: ${pkg.path}`);
+    lines.push(`    type: ${pkg.type}`);
+    if (pkg.isGitRepo) lines.push("    git: true");
+  }
+  fs.appendFileSync(configPath, `${lines.join("\n")}\n`, "utf8");
+}
+
 function writeMonorepoConfig(cwd: string, packages: DetectedPackage[]): void {
   const configPath = path.join(cwd, DIR_NAMES.WORKFLOW, "config.yaml");
   let content = "";
@@ -1908,7 +1930,12 @@ export async function init(options: InitOptions): Promise<void> {
     // Write monorepo packages to config.yaml (non-destructive patch)
     if (monorepoPackages) {
       writeMonorepoConfig(cwd, monorepoPackages);
-      console.log(chalk.blue("📦 Monorepo packages written to config.yaml"));
+      writeRepositoryRegistry(cwd, monorepoPackages);
+      console.log(
+        chalk.blue(
+          "📦 Monorepo packages and repository registry written to config.yaml",
+        ),
+      );
     }
 
     // Write version file for update tracking

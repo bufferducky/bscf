@@ -62,6 +62,14 @@ export interface RepositoryFlowState {
   base: string;
   scope: string[];
   fingerprint: string;
+  path?: string;
+  branch?: string;
+  baseline_dirty_fingerprint?: string | null;
+  status?: "planned" | "active" | "passed" | "blocked" | "released";
+  lock?: {
+    owner: string | null;
+    lease_until: string | null;
+  };
 }
 
 export interface PolicyException {
@@ -365,6 +373,16 @@ function parseFlowState(input: unknown): FlowState {
   const repositoryState: Record<string, RepositoryFlowState> = {};
   for (const [name, value] of Object.entries(repositories)) {
     const repository = requireObject(value, `flow state.repositories.${name}`);
+    const status = repository.status === undefined
+      ? undefined
+      : requireEnum(
+          repository.status,
+          ["planned", "active", "passed", "blocked", "released"],
+          `flow state.repositories.${name}.status`,
+        ) as RepositoryFlowState["status"];
+    const lock = repository.lock === undefined
+      ? undefined
+      : requireObject(repository.lock, `flow state.repositories.${name}.lock`);
     repositoryState[name] = {
       base: requireNonEmptyString(
         repository.base,
@@ -378,6 +396,29 @@ function parseFlowState(input: unknown): FlowState {
         repository.fingerprint,
         `flow state.repositories.${name}.fingerprint`,
       ),
+      ...(repository.path === undefined
+        ? {}
+        : { path: requireNonEmptyString(repository.path, `flow state.repositories.${name}.path`) }),
+      ...(repository.branch === undefined
+        ? {}
+        : { branch: requireNonEmptyString(repository.branch, `flow state.repositories.${name}.branch`) }),
+      ...(repository.baseline_dirty_fingerprint === undefined
+        ? {}
+        : {
+            baseline_dirty_fingerprint: requireNullableDigest(
+              repository.baseline_dirty_fingerprint,
+              `flow state.repositories.${name}.baseline_dirty_fingerprint`,
+            ),
+          }),
+      ...(status === undefined ? {} : { status }),
+      ...(lock === undefined
+        ? {}
+        : {
+            lock: {
+              owner: requireNullableString(lock.owner, `flow state.repositories.${name}.lock.owner`),
+              lease_until: requireNullableString(lock.lease_until, `flow state.repositories.${name}.lock.lease_until`),
+            },
+          }),
     };
   }
   return {

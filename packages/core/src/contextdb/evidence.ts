@@ -8,6 +8,7 @@ export interface EvidenceInput {
   receipts: unknown;
   pins: unknown;
   snapshot: string;
+  repository_snapshots?: unknown;
   checks: unknown;
   plugins: unknown;
 }
