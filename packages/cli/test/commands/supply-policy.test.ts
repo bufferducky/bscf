@@ -1,0 +1,237 @@
+import { execFileSync } from "node:child_process";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { runCheck } from "../../src/commands/check.js";
+import { syncContext } from "../../src/commands/context.js";
+import { runEvaluate } from "../../src/commands/evaluate.js";
+import { recordReview } from "../../src/commands/review.js";
+import { runVerify } from "../../src/commands/verify.js";
+import { loadEvidenceFile } from "../../src/utils/evidence.js";
+
+const task = ".bscf/tasks/stores";
+const repo = "supply_mall_server";
+const check = {
+  task,
+  command: [JSON.stringify([process.execPath, "--version"])],
+};
+const originalCwd = process.cwd();
+const header = [
+  "---",
+  "bscf:",
+  "  kind: policy",
+  "  bundle_id: supply-backend",
+  "  rules:",
+  "    - id: backend-comments",
+  "      enforcement: required",
+  "---",
+  "# 供应链后端注释规范",
+].join("\n");
+
+describe("supply ContextDB lifecycle", () => {
+  let root: string;
+  beforeEach(() => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-supply-"));
+    process.chdir(root);
+    fs.mkdirSync(task, { recursive: true });
+    fs.writeFileSync(
+      path.join(task, "task.json"),
+      JSON.stringify({
+        id: "stores",
+        repositories: [{ id: "operator", path: repo }],
+      }),
+    );
+    fs.writeFileSync(
+      "docs.json",
+      JSON.stringify({ guide: "# 普通指南", comments: header }),
+    );
+    fs.writeFileSync(
+      "ctxdb",
+      `#!/usr/bin/env node
+const fs = require("node:fs");
+const {createHash} = require("node:crypto");
+const docs = JSON.parse(fs.readFileSync("docs.json", "utf8"));
+const args = process.argv.slice(2);
+if (!args.includes("--kb-name=gyl-specs")) process.exit(1);
+const id = args[3];
+if (args[1] === "documents-list") {
+  console.log(JSON.stringify({documents: Object.entries(docs).map(([id, text]) =>
+    ({id, content_hash: createHash("sha256").update(text).digest("hex")}))}));
+} else if (args[1] === "document-chunks") {
+  fs.appendFileSync("downloads", id + "\\n");
+  console.log(JSON.stringify({total: 1, chunks: [{index: 0, content: docs[id]}]}));
+} else process.exit(2);
+`,
+      { mode: 0o755 },
+    );
+    vi.stubEnv("PATH", root + path.delimiter + process.env.PATH);
+  });
+
+  afterEach(() => {
+    vi.unstubAllEnvs();
+    process.chdir(originalCwd);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("binds Markdown, reuses offline pins and only downloads changed or corrupt documents", async () => {
+    const first = await syncContext({ task, ensure: true });
+    expect(first.rules).toEqual(["backend-comments"]);
+    const receipt = path.join(task, "knowledge-receipts.json");
+    const before = fs.readFileSync(receipt, "utf8");
+    fs.renameSync("docs.json", "offline");
+    await expect(syncContext({ task, ensure: true })).resolves.toMatchObject({
+      status: "current",
+    });
+    expect(fs.readFileSync(receipt, "utf8")).toBe(before);
+    fs.writeFileSync(
+      "docs.json",
+      JSON.stringify({ guide: "# 普通指南", comments: header + "\n更新" }),
+    );
+    const second = await syncContext({ task });
+    expect(second.policy_digest).not.toBe(first.policy_digest);
+    const sources = JSON.parse(before).receipts[0].sources as {
+      cache_file: string;
+    }[];
+    fs.writeFileSync(sources[0].cache_file, "corrupt");
+    await syncContext({ task, ensure: true });
+    expect(fs.readFileSync("downloads", "utf8").trim().split("\n")).toEqual([
+      "guide",
+      "comments",
+      "comments",
+      "guide",
+    ]);
+  });
+
+  it("rejects missing and duplicate policy before overwriting the last good binding", async () => {
+    await expect(runCheck(check)).rejects.toThrow(/supply-backend/);
+    await syncContext({ task });
+    const flow = path.join(task, "flow-state.json");
+    const before = fs.readFileSync(flow, "utf8");
+    fs.writeFileSync("docs.json", JSON.stringify({ guide: "# ordinary" }));
+    await expect(syncContext({ task })).rejects.toThrow(/backend-comments/);
+    fs.writeFileSync("docs.json", JSON.stringify({ one: header, two: header }));
+    await expect(syncContext({ task })).rejects.toThrow(/duplicate rule/);
+    expect(fs.readFileSync(flow, "utf8")).toBe(before);
+  });
+
+  it("blocks empty, unknown and failing rules and invalidates edits to an untracked DTO", async () => {
+    fs.mkdirSync(repo);
+    const git = (...args: string[]): void => {
+      execFileSync("git", args, { cwd: repo, stdio: "ignore" });
+    };
+    git("init", "-q");
+    git(
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      "fixture",
+    );
+    const model = path.join(repo, "StoreDTO.java");
+    fs.writeFileSync(
+      path.join(task, "prd.md"),
+      [
+        "## 验收标准",
+        "| ID | 预期 |",
+        "| --- | --- |",
+        "| AC01 | 字段 |",
+        "- [ ] AC02 方法",
+        "## 其他",
+        "- AC03 超出任务范围",
+      ].join("\n"),
+    );
+    fs.writeFileSync(model, "class StoreDTO { private Long storeId; }");
+    const accept = (...ids: string[]) =>
+      fs.writeFileSync(
+        "acceptance.json",
+        JSON.stringify(
+          ids.map((id) => ({ id, status: "passed", evidence: "field review" })),
+        ),
+      );
+    accept("AC01", "AC02");
+    const verify = { task, acceptance: "acceptance.json" };
+    await syncContext({ task });
+    const first = await runCheck(check);
+    expect(runEvaluate({ task }).status).toBe("blocked");
+    expect(() =>
+      recordReview({ task, status: "passed", scope: "incremental" }),
+    ).toThrow(/backend-comments/);
+    const aiResult = "ai.json";
+    const failed = {
+      "backend-comments": { status: "failed", findings: ["storeId 缺注释"] },
+    };
+    fs.writeFileSync(aiResult, JSON.stringify(failed));
+    expect(() => runEvaluate({ task, aiResult })).toThrow(/binding/);
+    fs.writeFileSync(
+      aiResult,
+      JSON.stringify({ binding: first.binding, results: failed }),
+    );
+    expect(runEvaluate({ task, aiResult }).blocking_rules).toEqual([
+      "backend-comments",
+    ]);
+    fs.writeFileSync(
+      model,
+      "class StoreDTO {\n    /**\n     * 商家网点编号。\n     */\n    private Long storeId;\n}",
+    );
+    expect(() => runEvaluate({ task, aiResult })).toThrow(/Stale/);
+    const second = await runCheck(check);
+    const { binding } = await runCheck(check);
+    expect(binding?.current_run).not.toEqual(second.binding?.current_run);
+    const results = {
+      "backend-comments": { status: "passed", reason: "已复核网点编号说明" },
+    };
+    for (const key of Object.keys(binding!)) {
+      fs.writeFileSync(
+        aiResult,
+        JSON.stringify({ binding: { ...binding, [key]: "stale" }, results }),
+      );
+      expect(() => runEvaluate({ task, aiResult })).toThrow(/binding/);
+    }
+    fs.writeFileSync(
+      aiResult,
+      JSON.stringify({
+        binding,
+        results: { "backend-comments": { status: "skipped" } },
+      }),
+    );
+    expect(runEvaluate({ task, aiResult }).status).toBe("blocked");
+    fs.writeFileSync(aiResult, JSON.stringify({ binding, results }));
+    runEvaluate({ task, aiResult });
+    recordReview({ task, status: "passed", scope: "full" });
+    expect(runVerify(verify).status).toBe("passed");
+    accept("AC01", "AC01", "AC99");
+    expect(runVerify(verify).errors).toEqual([
+      "duplicate acceptance ID: AC01",
+      "unknown acceptance ID: AC99",
+      "missing acceptance ID: AC02",
+    ]);
+    accept("AC01", "AC02");
+    expect(runVerify(verify).status).toBe("passed");
+    runEvaluate({ task, aiResult });
+    expect(loadEvidenceFile(task)).toMatchObject({
+      review: null,
+      verification: null,
+      gate: null,
+    });
+    expect(runVerify(verify).status).toBe("blocked");
+    runEvaluate({ task, aiResult });
+    recordReview({ task, status: "passed", scope: "full" });
+    expect(runVerify(verify).status).toBe("passed");
+    fs.appendFileSync(model, "\n// changed\n");
+    expect(runVerify(verify).errors).toContain(
+      "check evidence is stale, run bscf check again",
+    );
+    const flow = path.join(task, "flow-state.json");
+    const state = JSON.parse(fs.readFileSync(flow, "utf8"));
+    state.policy.rules = {};
+    fs.writeFileSync(flow, JSON.stringify(state));
+    expect(runVerify(verify).errors).toContainEqual(
+      expect.stringContaining("supply-backend"),
+    );
+    expect(loadEvidenceFile(task).verification?.status).toBe("blocked");
+  }, 30_000);
+});

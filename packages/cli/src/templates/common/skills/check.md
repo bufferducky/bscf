@@ -18,6 +18,11 @@ changes, and new files. Preserve other work and honor read-only requests.
 
 ## Step 2: Read Task Artifacts and Applicable Specs
 
+For supply backend work, including short requests such as “开发完成，帮我检查”,
+run `bscf context sync --ensure --task "<task-path>" --json`. Stop if it fails.
+Read the pinned gyl-specs text from relevant `cache_file` entries in the latest
+`contextdb.sync` receipt in `knowledge-receipts.json` before reviewing the diff.
+
 Read the current task artifacts in order:
 
 - `prd.md`
@@ -38,8 +43,7 @@ Read the specific guideline files referenced — the index is a pointer, not the
 
 ## Step 3: Run Project Checks
 
-For supply backend tasks, run `bscf context sync --ensure --task <task-dir>`
-before `bscf check`. Read the pinned gyl-specs policies and review each rule
+For supply backend tasks, review each pinned gyl-specs rule
 against the task baseline in every selected repository, including new files.
 Inspect changed model fields and complex business methods. For built-in rules,
 also trace runtime data flows such as request bodies reaching access logs.
@@ -52,9 +56,15 @@ same execution result can be reused by review and verify without running it a
 second time.
 
 ```bash
-bscf check --task <task-dir> --command '["pnpm","lint"]' \
+bscf check --task <task-dir> --json --command '["pnpm","lint"]' \
   --command '["pnpm","typecheck"]' --command '["pnpm","test"]'
 ```
+
+For supply tasks, use the exact `binding` returned by this `check --json`.
+Write `{"binding": <binding>, "results": {"<rule-id>": {"status": "passed", "reason": "<review evidence>"}}}`
+with actual judgments for every policy rule. Always include `backend-logging-secrets`
+when required, even after a clean scan. Missing or skipped judgments block delivery.
+Never relabel an old result with a new binding.
 
 For supply backend tasks, run `bscf evaluate --task <task-dir> --ai-result <file> --json` with that file
 outside the repositories. Report all blocking rules. After fixes, rerun checks
@@ -141,7 +151,13 @@ If a fix would touch files outside the current task's scope, say so and stop ins
 
 ## Step 7: Record the Review
 
-Save the task-local report with the inspected scope, findings, commands,
+For supply tasks, record the actual review with `bscf review --task <task-dir> --status passed --scope full --report <report>`
+only after evaluation passes. Use `--status blocked` for failed or read-only reviews.
+Map every approved ID exactly once in `<task-dir>/acceptance.json` as `{"items":[{"id":"AC01","status":"passed","evidence":"..."}]}`.
+Run `bscf verify --task <task-dir> --acceptance <task-dir>/acceptance.json --json`.
+Only a full CLI pass authorizes handoff. Python captures and reports are supplemental.
+
+For standalone Python reviews, save the task-local report with the inspected scope, findings, commands,
 results, and validation gaps. Record its status and scope using
 `review_evidence.py`. A full pass requires the final checks to pass and no
 open blockers or required validation gaps. Record blocked or read-only checks

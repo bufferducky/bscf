@@ -102,16 +102,24 @@ BLANK_CHARS = (
 )
 
 
-def ensure_supply_policy(repo_root: Path, task_dir: Path) -> bool:
-    """创建和启动供应链任务时复用已绑定规范，首次下载失败允许稍后重试。"""
+def is_supply_task(repo_root: Path, task_dir: Path) -> bool:
+    """Match the CLI's precedence for explicit scope and workspace fallback."""
     names = {"supply_mall_server", "supply_merchant_server"}
+    if repo_root.name in names:
+        return True
     task, _ = read_json_checked(task_dir / FILE_TASK_JSON)
-    repositories = (task or {}).get("repositories") or []
-    if repo_root.name not in names and not any((repo_root / name / ".git").exists() for name in names):
-        if not any(isinstance(repo, dict) and (
+    repositories = (task or {}).get("repositories")
+    if isinstance(repositories, list) and repositories:
+        return any(isinstance(repo, dict) and (
             repo.get("id") in names or Path(str(repo.get("path"))).name in names
-        ) for repo in repositories):
-            return True
+        ) for repo in repositories)
+    return any((repo_root / name / ".git").exists() for name in names)
+
+
+def ensure_supply_policy(repo_root: Path, task_dir: Path) -> bool:
+    """Bind the same policy before start, resume and review."""
+    if not is_supply_task(repo_root, task_dir):
+        return True
     try:
         result = subprocess.run(
             ["bscf", "context", "sync", "--ensure", "--task", str(task_dir.resolve())],
@@ -439,7 +447,7 @@ def _default_prd_content(title: str, description: str | None = None) -> str:
 
 ## Acceptance Criteria
 
-- [ ] TBD
+- [ ] AC01 TBD
 
 ## Notes
 

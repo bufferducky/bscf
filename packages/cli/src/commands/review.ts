@@ -108,6 +108,7 @@ export function recordReview(
       recorded_at: new Date().toISOString(),
     },
     verification: null,
+    gate: null,
   };
   writeJsonAtomic(paths.evidence, next);
   return {

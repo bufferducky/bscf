@@ -38,7 +38,11 @@ Shows the Phase Index (Plan / Execute / Finish) with routing + skill mapping.
 - `status=in_progress` + recorded full check still current → **3.3** (spec update) → **3.4** (manual commit handoff)
 - `status=completed` (rare; usually archived immediately) → archive flow
 
-Before reusing a check, list the current task's repositories and run
+For a supply backend task, only a successful
+`bscf verify --task "<task-path>" --acceptance "<task-path>/acceptance.json" --json`
+allows reuse and handoff. A Python report alone cannot authorize handoff.
+Return to **2.2** on any failure, including missing or incomplete acceptance IDs.
+For other projects using standalone Python reviews, list the current task's repositories and run
 `{{PYTHON_CMD}} ./.bscf/scripts/review_evidence.py verify --task "<task-path>" --repo "<repo-path>"`.
 Repeat `--repo` for each affected repository. A missing, older-format,
 incremental, blocked, read-only, or stale result returns to **2.2**. Reconfirm

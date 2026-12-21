@@ -132,6 +132,10 @@ Before final review, verify all of the following:
 
 Lightweight tasks may omit `design.md` and `implement.md`; they may not skip evidence inspection, requirement convergence, final review, or fresh implementation approval.
 
+Give each approved acceptance criterion a stable ID in the PRD under `## Acceptance Criteria`
+or `## 验收标准`, e.g. `- [ ] AC01 ...` or `| AC01 | ... |`. Keep any
+`task.json.acceptance_ids` list identical. Never derive expected IDs from submitted test results.
+
 The final planning summary must show Goal, In Scope, Out of Scope, Acceptance Criteria, Key Decisions, relevant Risks or Deferred Items, and artifact status.
 
 ## Artifact Rules

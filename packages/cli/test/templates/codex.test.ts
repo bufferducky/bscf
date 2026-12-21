@@ -13,11 +13,7 @@ import { AI_TOOLS } from "../../src/types/ai-tools.js";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const repoRoot = path.resolve(__dirname, "../../../..");
 
-const EXPECTED_AGENT_NAMES = [
-  "bscf-check",
-  "bscf-implement",
-  "bscf-research",
-];
+const EXPECTED_AGENT_NAMES = ["bscf-check", "bscf-implement", "bscf-research"];
 
 const EMPTY_EXCEPT_PASS_RE = /except[^\n]*:\n\s*pass\s*$/m;
 
@@ -29,6 +25,26 @@ describe("codex shared skills (from common source)", () => {
     for (const skill of skills) {
       expect(skill.content).toContain("description:");
       expect(skill.content).toContain(`name: ${skill.name}`);
+    }
+  });
+
+  it("routes supply start, resume and short review requests through the same policy and CLI checks", () => {
+    const skills = new Map(
+      resolveAllAsSkills(AI_TOOLS.codex.templateContext).map((skill) => [
+        skill.name,
+        skill.content,
+      ]),
+    );
+    for (const name of ["start", "continue", "before-dev", "check"]) {
+      const text = skills.get("bscf-" + name);
+      expect(text).toContain("context sync --ensure");
+      expect(text).toContain("contextdb.sync");
+    }
+    expect(skills.get("bscf-start")).toContain("开发完成，帮我检查");
+    expect(skills.get("bscf-check")).toContain("backend-logging-secrets");
+    expect(skills.get("bscf-check")).toContain("binding");
+    for (const name of ["continue", "check"]) {
+      expect(skills.get("bscf-" + name)).toContain("bscf verify --task");
     }
   });
 
@@ -143,7 +159,9 @@ describe("codex sub-agent recursion guard (issue #234)", () => {
       expect(content).toContain("bscf-implement");
       expect(content).toContain("bscf-check");
       // Mentions the leakage source so the reader knows why
-      expect(content).toMatch(/SessionStart|dispatch.*main session|breadcrumb/i);
+      expect(content).toMatch(
+        /SessionStart|dispatch.*main session|breadcrumb/i,
+      );
     });
   }
 });
@@ -165,9 +183,7 @@ describe("codex two-channel sub-agent context (native SubagentStart)", () => {
       const savedOutputNotice = content.indexOf(
         "Full hook output saved to: <path>",
       );
-      const injectionMarker = content.indexOf(
-        "<!-- bscf-hook-injected -->",
-      );
+      const injectionMarker = content.indexOf("<!-- bscf-hook-injected -->");
 
       expect(savedOutputNotice).toBeGreaterThan(-1);
       expect(injectionMarker).toBeGreaterThan(savedOutputNotice);
@@ -228,7 +244,9 @@ describe("codex session-start.py compact SessionStart context", () => {
     expect(content).toContain("design.md if present");
     expect(content).not.toContain("<sub-agent-notice>");
     expect(content).not.toContain("guides (inlined");
-    expect(content).not.toContain("Project spec indexes are listed by path below");
+    expect(content).not.toContain(
+      "Project spec indexes are listed by path below",
+    );
   });
 
   it("documents fail-open exception suppression", () => {

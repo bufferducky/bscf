@@ -82,6 +82,10 @@ export function buildEvidenceInput(
 ): EvidenceInput {
   const paths = evidencePaths(taskDir);
   const flowState = loadFlowState(paths.flowState);
+  // Renewing a task lease does not change its owner, code or review scope.
+  for (const repository of Object.values(flowState?.repositories ?? {})) {
+    if (repository.lock) repository.lock.lease_until = null;
+  }
   const repositorySnapshots = captureRepositorySnapshots(root, taskDir);
   return {
     task: readTaskJson(taskDir),

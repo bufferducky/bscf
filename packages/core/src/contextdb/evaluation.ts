@@ -124,11 +124,12 @@ function evaluateRule(
     ({ status, findings, reason } = scan);
 
     // 内置扫描只覆盖部分模式。语义复核可补充动态数据流证据，任一失败都要保留。
-    const review = input.ai_results?.[rule.id];
-    if (review && review.status !== "skipped") {
+    const mandatory = rule.id === "backend-logging-secrets" && rule.enforcement === "required";
+    const review = readExternalResult(input.ai_results?.[rule.id], "AI semantic evaluator");
+    if (mandatory || (input.ai_results?.[rule.id] && review.status !== "skipped")) {
       if (review.status === "failed" || status === "failed") {
         status = "failed";
-      } else if (review.status === "unknown") {
+      } else if (review.status === "unknown" || (mandatory && (status !== "passed" || review.status !== "passed"))) {
         status = "unknown";
       }
       findings = [...new Set([...findings, ...(review.findings ?? [])])];
@@ -259,6 +260,8 @@ function failedCheckFindings(input: EvaluationInput): string[] {
 
 function isBlocking(record: EvaluationRecord, policy: PolicyBundle): boolean {
   if (record.enforcement !== "required" || record.status === "passed") return false;
+  if (policy.exceptions.some((item) => item.rule_id === record.rule_id)) return false;
+  if (record.rule_id === "backend-logging-secrets" || (policy.bundle_id === "supply-backend" && record.status === "skipped")) return true;
   if (record.status === "skipped") return false;
   const rule = policy.rules.find((candidate) => candidate.id === record.rule_id);
   return record.status === "failed" || (record.status === "unknown" && (rule?.on_unknown ?? "block") === "block");

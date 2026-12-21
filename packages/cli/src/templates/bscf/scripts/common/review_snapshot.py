@@ -76,6 +76,7 @@ def fingerprint(repo: Path, base: str, evidence_dir: Path) -> str:
         task_dir / "flow-state.json",
         task_dir / "knowledge-receipts.json",
         task_dir / "evidence.json",
+        task_dir / "acceptance.json",
     }
     cache_dir = task_dir / "knowledge-cache"
     for name in sorted(set().union(*sources.values())):

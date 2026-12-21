@@ -15,6 +15,7 @@ import {
   evidenceInputDigest,
   evidencePaths,
   loadEvidenceFile,
+  readTaskJson,
 } from "../utils/evidence.js";
 import {
   loadFlowState,
@@ -113,6 +114,7 @@ export function runVerify(options: VerifyCommandOptions): {
   writeJsonAtomic(paths.evidence, {
     ...evidence,
     status,
+    gate: null,
     verification: {
       status,
       input_digest: inputDigest,
@@ -185,6 +187,68 @@ function validatePolicyEvaluations(
   }
 }
 
+/** 只读取验收章节中表格或列表开头的编号，正文引用不能增加验收项。 */
+function prdAcceptanceIds(taskDir: string): string[] {
+  const file = path.join(taskDir, "prd.md");
+  if (!fs.existsSync(file)) return [];
+  const ids: string[] = [];
+  let depth = 0;
+  let fenced = false;
+  for (const line of fs.readFileSync(file, "utf8").split(/\r?\n/u)) {
+    if (/^\s*(?:```|~~~)/u.test(line)) fenced = !fenced;
+    if (fenced) continue;
+    const heading = /^(#+)\s+(.+)$/u.exec(line);
+    if (heading) {
+      if (heading[1].length <= depth) depth = 0;
+      if (/(?:验收标准|验收清单|Acceptance Criteria)/iu.test(heading[2]))
+        depth = heading[1].length;
+      continue;
+    }
+    if (!depth) continue;
+    const id =
+      /^\s*(?:\||[-*+]|\d+[.)])\s*(?:\[[ xX]\]\s*)?(?:\*\*|`)?(AC[-_]?\d+(?:[.-]\d+)*)(?=[\s|:：.`*）)]|$)/iu.exec(
+        line,
+      )?.[1];
+    if (id) ids.push(id);
+  }
+  return ids;
+}
+
+function acceptanceBaseline(taskDir: string, errors: string[]): Set<string> {
+  const declared = readTaskJson(taskDir).acceptance_ids;
+  const prd = prdAcceptanceIds(taskDir);
+  if (declared === undefined) {
+    if (new Set(prd).size !== prd.length)
+      errors.push("duplicate acceptance ID in PRD");
+    if (!prd.length && isSupplyTask(process.cwd(), taskDir))
+      errors.push(
+        "missing approved acceptance IDs in prd.md or task.json.acceptance_ids",
+      );
+    return new Set(prd);
+  }
+  if (
+    !Array.isArray(declared) ||
+    !declared.length ||
+    declared.some(
+      (id) => typeof id !== "string" || !id.trim() || id !== id.trim(),
+    )
+  ) {
+    errors.push("invalid task.json.acceptance_ids");
+    return new Set(prd);
+  }
+  const ids = new Set<string>(declared);
+  if (ids.size !== declared.length)
+    errors.push("duplicate acceptance ID in task.json");
+  if (
+    prd.length &&
+    (new Set(prd).size !== prd.length ||
+      prd.length !== ids.size ||
+      prd.some((id) => !ids.has(id)))
+  )
+    errors.push("task.json.acceptance_ids and PRD do not agree");
+  return ids;
+}
+
 function validateAcceptance(
   taskDir: string,
   file: string | undefined,
@@ -208,6 +272,8 @@ function validateAcceptance(
   if (!items)
     return ["acceptance mapping must be an array or an object with items"];
   const errors: string[] = [];
+  const expected = acceptanceBaseline(taskDir, errors);
+  const seen = new Set<string>();
   items.forEach((item, index) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
       errors.push(`acceptance item ${index} is invalid`);
@@ -218,8 +284,15 @@ function validateAcceptance(
       status?: unknown;
       evidence?: unknown;
     };
-    if (typeof value.id !== "string" || !value.id)
-      errors.push(`acceptance item ${index} has no id`);
+    if (typeof value.id !== "string" || !value.id.trim()) {
+      errors.push("acceptance item " + index + " has no id");
+    } else {
+      const id = value.id.trim();
+      if (seen.has(id)) errors.push("duplicate acceptance ID: " + id);
+      if (expected.size && !expected.has(id))
+        errors.push("unknown acceptance ID: " + id);
+      seen.add(id);
+    }
     if (
       value.status !== "passed" &&
       value.status !== "verified" &&
@@ -233,6 +306,8 @@ function validateAcceptance(
         `acceptance item ${String(value.id ?? index)} has no evidence`,
       );
   });
+  for (const id of expected)
+    if (!seen.has(id)) errors.push("missing acceptance ID: " + id);
   if (items.length === 0) errors.push("acceptance mapping has no items");
   return errors;
 }

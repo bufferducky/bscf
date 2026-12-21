@@ -7,6 +7,7 @@ import argparse
 import hashlib
 import json
 import re
+import subprocess
 import sys
 from datetime import datetime, timezone
 from pathlib import Path
@@ -15,6 +16,7 @@ from typing import Any
 from common.io import read_json_checked, write_json
 from common.paths import get_repo_root
 from common.review_snapshot import file_hash, repository_root, snapshot
+from common.task_store import is_supply_task
 from common.task_utils import resolve_task_dir
 
 
@@ -68,20 +70,28 @@ def evidence_digest(value: object) -> str:
     return hashlib.sha256(payload).hexdigest()
 
 
+def cli_managed(root: Path, task: Path) -> bool:
+    """The CLI owns its evidence. Python only owns captures and reports."""
+    if is_supply_task(root, task):
+        return True
+    path = local_path(task / "evidence.json")
+    if not path.is_file():
+        return False
+    current, reason = read_json_checked(path)
+    if current is None:
+        raise StaleEvidence(f"Invalid evidence.json: {reason}")
+    return str(current.get("current_run")).startswith("check-") or bool(current.get("evaluations"))
+
+
 def publish_evidence(task: Path, run: str, status: str, capture: dict[str, Any], result: dict[str, Any] | None) -> None:
     """Aggregate review evidence without executing checks a second time."""
     path = local_path(task / "evidence.json")
-    current: dict[str, Any] = {}
-    if path.is_file():
-        loaded, _ = read_json_checked(path)
-        if isinstance(loaded, dict):
-            current = loaded
-    task_id = current.get("task_id")
-    if not isinstance(task_id, str):
-        metadata, _ = read_json_checked(task / "task.json")
-        task_id = metadata.get("id") if isinstance(metadata, dict) else None
-        if not isinstance(task_id, str):
-            task_id = task.name
+    if cli_managed(get_repo_root(), task):
+        return
+    current, _ = read_json_checked(path)
+    current = current or {}
+    metadata, _ = read_json_checked(task / "task.json")
+    task_id = (metadata or {}).get("id") or task.name
     snapshot_digest = evidence_digest(capture.get("repositories", []))
     input_digest = evidence_digest({
         "inputs": capture.get("inputs", {}),
@@ -99,23 +109,21 @@ def publish_evidence(task: Path, run: str, status: str, capture: dict[str, Any],
         "input_digest": input_digest,
         "recorded_at": datetime.now(timezone.utc).isoformat(),
     }
-    cli_evidence = isinstance(current.get("current_run"), str) and current["current_run"].startswith("check-")
     evidence = {
+        **current,
         "schema_version": 1,
         "task_id": task_id,
-        "status": current.get("status") if cli_evidence else ("passed" if status == "passed" else ("pending" if status == "pending" else "blocked")),
-        "current_run": current.get("current_run") if cli_evidence else run,
-        "input_digest": current.get("input_digest") if cli_evidence else input_digest,
+        "status": review_status,
+        "current_run": run,
+        "input_digest": input_digest,
         "contextdb": current.get("contextdb", {"receipts_digest": None, "policy_digest": None, "cache_digests": {}}),
-        "snapshot": current.get("snapshot") if cli_evidence else snapshot_digest,
+        "snapshot": snapshot_digest,
         "tests": current.get("tests", []),
         "plugins": current.get("plugins", []),
         "warnings": current.get("warnings", []),
-        "review": current.get("review") if cli_evidence else review,
+        "review": review,
         "verification": None,
     }
-    if cli_evidence:
-        evidence["external_review"] = review
     save(path, evidence)
 
 
@@ -242,6 +250,28 @@ def check_capture(
             raise StaleEvidence(f"Reviewed code or Git index changed: {repo}")
 
 
+def invalidate_prior_pass(root: Path, task: Path, report: Path, args: argparse.Namespace) -> None:
+    """A newer negative report must supersede an earlier full CLI pass."""
+    if args.status == "passed" or not cli_managed(root, task):
+        return
+    current, _ = read_json_checked(local_path(task / "evidence.json"))
+    review = (current or {}).get("review")
+    if not isinstance(review, dict) or review.get("status") != "passed":
+        return
+    # Only the CLI may update the review, verification and gate fields.
+    outcome = subprocess.run(
+        ["bscf", "review", "--task", str(task), "--status", "blocked", "--scope", args.scope,
+         "--blocking-issues", str(args.blocking_issues), "--validation-gaps", str(args.validation_gaps),
+         "--report", str(report), "--json"],
+        cwd=root, capture_output=True, text=True, check=False,
+    )
+    # The CLI returns 2 for both a recorded block and a command failure.
+    updated, _ = read_json_checked(local_path(task / "evidence.json"))
+    latest = (updated or {}).get("review")
+    if not isinstance(latest, dict) or latest.get("status") != "blocked":
+        raise StaleEvidence(outcome.stderr.strip() or "Cannot invalidate prior CLI review.")
+
+
 def record(root: Path, task: Path, directory: Path, args: argparse.Namespace) -> None:
     """Publish the review outcome only after the report and capture are ready."""
     run = run_directory(directory, args.run)
@@ -264,6 +294,7 @@ def record(root: Path, task: Path, directory: Path, args: argparse.Namespace) ->
     try:
         if result_path.exists():
             raise ValueError("This run already has a result. Use a new run ID.")
+        invalidate_prior_pass(root, task, report, args)
         save(result_path, {
             "schema_version": VERSION, "status": args.status, "scope": args.scope,
             "blocking_issues": args.blocking_issues, "validation_gaps": args.validation_gaps,
@@ -278,6 +309,15 @@ def record(root: Path, task: Path, directory: Path, args: argparse.Namespace) ->
 
 def verify(root: Path, task: Path, directory: Path, args: argparse.Namespace) -> None:
     """Confirm that the latest full pass still covers the current task and repositories."""
+    if cli_managed(root, task):
+        acceptance = args.acceptance or str(task / "acceptance.json")
+        outcome = subprocess.run(
+            ["bscf", "verify", "--task", str(task), "--acceptance", acceptance, "--json"],
+            cwd=root, check=False,
+        )
+        if outcome.returncode:
+            raise StaleEvidence("CLI verification blocked. Return to step 2.2.")
+        return
     latest = load(directory / "latest.json")
     run = run_directory(directory, latest.get("run"))
     result_path = local_path(run / "result.json")
@@ -305,7 +345,8 @@ def verify(root: Path, task: Path, directory: Path, args: argparse.Namespace) ->
     })
     if not isinstance(evidence, dict):
         raise StaleEvidence("evidence.json is invalid. Run a fresh review.")
-    review_evidence = evidence.get("external_review") if isinstance(evidence.get("external_review"), dict) else evidence
+    external = evidence.get("external_review")
+    review_evidence = external if isinstance(external, dict) else evidence
     if review_evidence.get("recorded_at") is None and evidence.get("current_run") != latest.get("run"):
         raise StaleEvidence("evidence.json is not mapped to the latest review run. Run a fresh review.")
     if review_evidence.get("status") != "passed" or review_evidence.get("input_digest") != capture_digest:
@@ -335,6 +376,7 @@ def main() -> int:
         sub.add_argument("--task", required=True, help="Task path reported by task.py current --source")
         sub.set_defaults(handler=command)
         if command is verify:
+            sub.add_argument("--acceptance", help="CLI acceptance mapping, defaults to task/acceptance.json")
             sub.add_argument("--repo", action="append", required=False, help="Repeat for every relevant repository; defaults to task repositories")
         else:
             sub.add_argument("--run", required=True, help="Unique run ID")

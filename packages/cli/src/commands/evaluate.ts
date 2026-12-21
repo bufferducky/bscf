@@ -2,6 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import {
   digestJson,
+  evidenceStatusForChecks,
   evaluatePolicy,
   parsePolicyDocument,
   policyBundleSchema,
@@ -13,9 +14,19 @@ import {
   type PolicyBundle,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
-import { isSupplyTask, requireSupplyPolicy } from "../utils/supply-policy.js";
+import {
+  isSupplyTask,
+  requireSupplyPolicy,
+  supplyBinding,
+  supplyEvidenceDigest,
+} from "../utils/supply-policy.js";
 import { resolveTaskDir } from "./context.js";
-import { evidencePaths, loadEvidenceFile } from "../utils/evidence.js";
+import {
+  buildEvidenceInput,
+  evidenceInputDigest,
+  evidencePaths,
+  loadEvidenceFile,
+} from "../utils/evidence.js";
 import { loadFlowState } from "../utils/contextdb-state.js";
 import { resolveTaskRepositories } from "../utils/workspace-repositories.js";
 import { runBuiltinEvaluation } from "../utils/evaluation-scanners.js";
@@ -47,7 +58,7 @@ export function registerEvaluateCommand(program: Command): void {
     )
     .option(
       "--ai-result <file>",
-      "JSON map of rule IDs to semantic evaluation results",
+      "Supply tasks require {binding, results} from the current check --json. Other tasks use a rule map.",
     )
     .option(
       "--plugin-registry <file>",
@@ -90,8 +101,25 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
   const aiResultPath = options.ai_result ?? options.aiResult;
   const pluginRegistryPath = options.plugin_registry ?? options.pluginRegistry;
   const aiResults = aiResultPath
-    ? loadEvaluationResults(root, aiResultPath)
+    ? loadEvaluationResults(
+        root,
+        aiResultPath,
+        supply ? supplyBinding(evidence) : undefined,
+      )
     : undefined;
+  if (supply) {
+    const input = buildEvidenceInput(
+      root,
+      taskDir,
+      evidence.tests,
+      evidence.plugins,
+    );
+    if (
+      input.snapshot !== evidence.snapshot ||
+      evidenceInputDigest(input) !== evidence.input_digest
+    )
+      throw new Error("Stale supply evidence, run bscf check --json again");
+  }
   const targets = supply
     ? resolveTaskRepositories(root, taskDir).map((repo) => ({
         root: repo.gitRoot,
@@ -106,17 +134,22 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
       .map((rule) => [rule.id, runBuiltinEvaluation(targets, rule.id)]),
   );
   const trustedPlugins = loadTrustedPlugins(root, pluginRegistryPath);
+  const checkStatus = supply
+    ? evidenceStatusForChecks(evidence.tests, evidence.plugins)
+    : evidence.status;
   const summary = evaluatePolicy({
     policy,
-    check_status: evidence.status,
+    check_status: checkStatus,
     tests: evidence.tests,
     plugins: evidence.plugins,
     diff_digest: evidence.snapshot,
     check_input_digest: evidence.input_digest,
-    evidence_digest: digestJson({
-      tests: evidence.tests,
-      plugins: evidence.plugins,
-    }),
+    evidence_digest: supply
+      ? supplyEvidenceDigest(evidence)
+      : digestJson({
+          tests: evidence.tests,
+          plugins: evidence.plugins,
+        }),
     ai_results: aiResults,
     builtin_results: builtinResults,
     trusted_plugin_ids: trustedPlugins.ids,
@@ -125,6 +158,9 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
   const evidenceFile = evidencePaths(taskDir).evidence;
   writeJsonAtomic(evidenceFile, {
     ...evidence,
+    ...(supply
+      ? { status: checkStatus, review: null, verification: null, gate: null }
+      : {}),
     evaluation_status: summary.status,
     evaluations: summary.records,
   });
@@ -137,17 +173,36 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
 function loadEvaluationResults(
   root: string,
   resultPath: string,
+  binding?: ReturnType<typeof supplyBinding>,
 ): Record<string, EvaluationResultInput> {
   const file = path.isAbsolute(resultPath)
     ? resultPath
     : path.resolve(root, resultPath);
   const value = JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
   const object = asObject(value, "AI evaluation result");
+  if (
+    binding &&
+    (!object.binding || digestJson(object.binding) !== digestJson(binding))
+  )
+    throw new Error(
+      "AI binding does not match the current check and policy. Review the current diff again.",
+    );
+  const results = binding ? asObject(object.results, "AI results") : object;
   return Object.fromEntries(
-    Object.entries(object).map(([ruleId, result]) => [
-      ruleId,
-      parseEvaluationResult(result, `AI evaluation result.${ruleId}`),
-    ]),
+    Object.entries(results).map(([ruleId, result]) => {
+      const parsed = parseEvaluationResult(
+        result,
+        "AI evaluation result." + ruleId,
+      );
+      if (
+        binding &&
+        parsed.status === "passed" &&
+        !parsed.reason?.trim() &&
+        !parsed.findings?.some((text) => text.trim())
+      )
+        throw new Error("Missing AI review evidence for " + ruleId);
+      return [ruleId, parsed];
+    }),
   );
 }
 

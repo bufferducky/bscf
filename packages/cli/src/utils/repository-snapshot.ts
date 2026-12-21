@@ -67,6 +67,7 @@ function isManagedEvidencePath(relative: string): boolean {
   if (normalized.startsWith(".bscf/cache/contextdb/")) return true;
   if (!normalized.startsWith(".bscf/tasks/")) return false;
   return (
+    /^\.bscf\/tasks\/[^/]+\/acceptance\.json$/u.test(normalized) ||
     normalized.includes("/evidence.json") ||
     normalized.includes("/flow-state.json") ||
     normalized.includes("/knowledge-receipts.json") ||

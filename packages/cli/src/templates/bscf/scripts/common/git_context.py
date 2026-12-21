@@ -83,6 +83,14 @@ def main() -> None:
         else:
             print(get_context_packages_text())
     elif args.mode == "phase":
+        if args.step in {"2.1", "2.2"}:
+            from .paths import get_current_task, get_repo_root
+            from .task_store import ensure_supply_policy
+
+            root = get_repo_root()
+            task = get_current_task(root)
+            if task and not ensure_supply_policy(root, root / task):
+                parser.exit(2, "Cannot load supply-backend policy for the active task.\n")
         content = get_step(args.step) if args.step else get_phase_index()
         if not content.strip():
             if args.step:

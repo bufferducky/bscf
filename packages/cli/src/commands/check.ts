@@ -1,3 +1,4 @@
+import { randomUUID } from "node:crypto";
 import fs from "node:fs";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
@@ -11,7 +12,11 @@ import {
   type EvidenceWarning,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
-import { isSupplyTask, requireSupplyPolicy } from "../utils/supply-policy.js";
+import {
+  isSupplyTask,
+  requireSupplyPolicy,
+  supplyBinding,
+} from "../utils/supply-policy.js";
 import {
   initializeTaskContextState,
   ensureTaskRepositories,
@@ -82,6 +87,7 @@ export function registerCheckCommand(program: Command): void {
 export interface CheckResult {
   task: string;
   run: string;
+  binding?: ReturnType<typeof supplyBinding>;
   status: "pending" | "passed" | "blocked";
   tests: EvidenceTest[];
   plugins: EvidencePlugin[];
@@ -93,7 +99,8 @@ export async function runCheck(
 ): Promise<CheckResult> {
   const root = process.cwd();
   const taskDir = resolveTaskDir(root, options.task);
-  if (isSupplyTask(root, taskDir)) requireSupplyPolicy(root, taskDir);
+  const supply = isSupplyTask(root, taskDir);
+  if (supply) requireSupplyPolicy(root, taskDir);
   const metadata = readTaskJson(taskDir);
   const taskId =
     typeof metadata.id === "string" ? metadata.id : path.basename(taskDir);
@@ -156,8 +163,8 @@ export async function runCheck(
   const receipts = loadKnowledgeReceiptsFile(paths.receipts);
   const state = loadFlowState(paths.flowState);
   const pins = loadPins(paths.pins);
-  const run = `check-${Date.now()}`;
-  writeJsonAtomic(paths.evidence, {
+  const run = `check-${randomUUID()}`;
+  const evidence = {
     schema_version: 1,
     task_id: taskId,
     status,
@@ -182,8 +189,11 @@ export async function runCheck(
     review: null,
     verification: null,
     gate: null,
-  });
+  };
+  const binding = supply ? supplyBinding(evidence) : undefined;
+  writeJsonAtomic(paths.evidence, evidence);
   return {
+    binding,
     task: path.relative(root, taskDir).split(path.sep).join("/"),
     run,
     status,
