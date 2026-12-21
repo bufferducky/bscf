@@ -23,7 +23,8 @@ import {
   loadKnowledgeReceiptsFile,
   loadPins,
   loadFlowState,
-  transitionFlowPhase,
+  PENDING_VERIFICATION,
+  updateFlowProgress,
 } from "../utils/contextdb-state.js";
 import { resolveTaskDir } from "./context.js";
 import {
@@ -105,8 +106,6 @@ export async function runCheck(
   const taskId =
     typeof metadata.id === "string" ? metadata.id : path.basename(taskDir);
   const paths = initializeTaskContextState(taskDir, taskId);
-  if (metadata.status === "in_progress")
-    transitionFlowPhase(paths.flowState, "implementation");
   ensureTaskRepositories(taskDir, root);
   const repositories = resolveTaskRepositories(root, taskDir);
   const commandPlan = options.command
@@ -191,6 +190,10 @@ export async function runCheck(
     gate: null,
   };
   const binding = supply ? supplyBinding(evidence) : undefined;
+  updateFlowProgress(paths.flowState, {
+    phase: metadata.status === "in_progress" ? "implementation" : undefined,
+    verify: PENDING_VERIFICATION,
+  });
   writeJsonAtomic(paths.evidence, evidence);
   return {
     binding,

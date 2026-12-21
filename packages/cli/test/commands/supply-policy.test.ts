@@ -8,6 +8,7 @@ import { syncContext } from "../../src/commands/context.js";
 import { runEvaluate } from "../../src/commands/evaluate.js";
 import { recordReview } from "../../src/commands/review.js";
 import { runVerify } from "../../src/commands/verify.js";
+import { loadFlowState } from "../../src/utils/contextdb-state.js";
 import { loadEvidenceFile } from "../../src/utils/evidence.js";
 
 const task = ".bscf/tasks/stores";
@@ -212,6 +213,10 @@ if (args[1] === "documents-list") {
     accept("AC01", "AC02");
     expect(runVerify(verify).status).toBe("passed");
     runEvaluate({ task, aiResult });
+    expect(loadFlowState(path.join(task, "flow-state.json"))?.verify).toEqual({
+      status: "pending",
+      snapshot: null,
+    });
     expect(loadEvidenceFile(task)).toMatchObject({
       review: null,
       verification: null,

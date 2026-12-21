@@ -27,7 +27,11 @@ import {
   evidencePaths,
   loadEvidenceFile,
 } from "../utils/evidence.js";
-import { loadFlowState } from "../utils/contextdb-state.js";
+import {
+  loadFlowState,
+  PENDING_VERIFICATION,
+  updateFlowProgress,
+} from "../utils/contextdb-state.js";
 import { resolveTaskRepositories } from "../utils/workspace-repositories.js";
 import { runBuiltinEvaluation } from "../utils/evaluation-scanners.js";
 
@@ -155,12 +159,14 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
     trusted_plugin_ids: trustedPlugins.ids,
     trusted_plugin_digests: trustedPlugins.digests,
   });
-  const evidenceFile = evidencePaths(taskDir).evidence;
-  writeJsonAtomic(evidenceFile, {
+  const paths = evidencePaths(taskDir);
+  if (state)
+    updateFlowProgress(paths.flowState, { verify: PENDING_VERIFICATION });
+  writeJsonAtomic(paths.evidence, {
     ...evidence,
-    ...(supply
-      ? { status: checkStatus, review: null, verification: null, gate: null }
-      : {}),
+    ...(supply ? { status: checkStatus, review: null } : {}),
+    verification: null,
+    gate: null,
     evaluation_status: summary.status,
     evaluations: summary.records,
   });

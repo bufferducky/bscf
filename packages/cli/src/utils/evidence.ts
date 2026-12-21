@@ -14,6 +14,7 @@ import {
   loadFlowState,
   loadKnowledgeReceiptsFile,
   loadPins,
+  PENDING_VERIFICATION,
 } from "./contextdb-state.js";
 import {
   aggregateRepositorySnapshot,
@@ -90,10 +91,11 @@ export function buildEvidenceInput(
   return {
     task: readTaskJson(taskDir),
     artifacts: readArtifactDigests(taskDir),
-    // Lifecycle transitions are recorded separately from check freshness.
-    // Moving from implementation to review or verify must not invalidate the
-    // commands and policy evidence produced for the same task snapshot.
-    flow_state: flowState ? { ...flowState, phase: "lifecycle" } : null,
+    // Lifecycle and delivery results are outputs. Keep the original pending
+    // shape in the digest so publishing a verdict does not stale a check.
+    flow_state: flowState
+      ? { ...flowState, phase: "lifecycle", verify: PENDING_VERIFICATION }
+      : null,
     receipts: loadKnowledgeReceiptsFile(paths.receipts),
     pins: loadPins(paths.pins),
     snapshot: aggregateRepositorySnapshot(repositorySnapshots),

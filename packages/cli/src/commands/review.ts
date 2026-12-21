@@ -14,7 +14,10 @@ import {
   evidencePaths,
   loadEvidenceFile,
 } from "../utils/evidence.js";
-import { transitionFlowPhase } from "../utils/contextdb-state.js";
+import {
+  PENDING_VERIFICATION,
+  updateFlowProgress,
+} from "../utils/contextdb-state.js";
 
 export interface ReviewCommandOptions {
   task?: string;
@@ -72,7 +75,6 @@ export function recordReview(
   if (status === "passed" && isSupplyTask(root, taskDir)) {
     requireSupplyEvaluation(root, taskDir, evidence);
   }
-  transitionFlowPhase(paths.flowState, "review");
   const blockingIssues = nonnegative(options.blockingIssues, "blocking issues");
   const validationGaps = nonnegative(options.validationGaps, "validation gaps");
   if (
@@ -110,6 +112,10 @@ export function recordReview(
     verification: null,
     gate: null,
   };
+  updateFlowProgress(paths.flowState, {
+    phase: "review",
+    verify: PENDING_VERIFICATION,
+  });
   writeJsonAtomic(paths.evidence, next);
   return {
     task: path.relative(root, taskDir).split(path.sep).join("/"),

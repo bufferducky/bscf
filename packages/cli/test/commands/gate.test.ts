@@ -7,6 +7,11 @@ import { runCheck } from "../../src/commands/check.js";
 import { runGate } from "../../src/commands/gate.js";
 import { recordReview } from "../../src/commands/review.js";
 import { syncContext } from "../../src/commands/context.js";
+import {
+  getTaskContextPaths,
+  loadFlowState,
+} from "../../src/utils/contextdb-state.js";
+import { loadEvidenceFile } from "../../src/utils/evidence.js";
 
 describe("explicit gate", () => {
   let root: string;
@@ -56,10 +61,30 @@ describe("explicit gate", () => {
     expect(result.status).toBe("passed");
     expect(result.recovery.result).toBe("not_needed");
     expect(result.recovery.trigger).toBeNull();
-    const evidence = JSON.parse(
-      fs.readFileSync(path.join(taskDir, "evidence.json"), "utf8"),
-    ) as { gate?: { status?: string } };
+    const paths = getTaskContextPaths(taskDir);
+    const evidence = loadEvidenceFile(taskDir);
     expect(evidence.gate?.status).toBe("passed");
+    expect(evidence.verification?.status).toBe("passed");
+    expect(loadFlowState(paths.flowState)?.verify).toEqual({
+      status: "passed",
+      snapshot: evidence.snapshot,
+    });
+
+    fs.unlinkSync(paths.pins);
+    const blocked = await runGate({ task, acceptance });
+    expect(blocked).toMatchObject({
+      status: "blocked",
+      errors: ["ContextDB cache is missing"],
+    });
+    expect(loadFlowState(paths.flowState)?.verify).toEqual({
+      status: "blocked",
+      snapshot: null,
+    });
+    expect(loadEvidenceFile(taskDir)).toMatchObject({
+      status: "blocked",
+      gate: { status: "blocked" },
+      verification: null,
+    });
   });
 
   it("attempts one stale recovery and blocks when old evidence is invalidated", async () => {

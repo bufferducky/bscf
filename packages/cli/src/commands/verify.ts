@@ -19,7 +19,8 @@ import {
 } from "../utils/evidence.js";
 import {
   loadFlowState,
-  transitionFlowPhase,
+  PENDING_VERIFICATION,
+  updateFlowProgress,
 } from "../utils/contextdb-state.js";
 
 export interface VerifyCommandOptions {
@@ -65,8 +66,11 @@ export function runVerify(options: VerifyCommandOptions): {
   const root = process.cwd();
   const taskDir = resolveTaskDir(root, options.task);
   const paths = evidencePaths(taskDir);
+  updateFlowProgress(paths.flowState, {
+    phase: "verify",
+    verify: PENDING_VERIFICATION,
+  });
   const evidence = loadEvidenceFile(taskDir);
-  transitionFlowPhase(paths.flowState, "verify");
   const errors: string[] = [];
   const warnings: string[] = [];
   const task = JSON.parse(fs.readFileSync(paths.task, "utf8")) as {
@@ -122,6 +126,9 @@ export function runVerify(options: VerifyCommandOptions): {
       warnings,
       verified_at: new Date().toISOString(),
     },
+  });
+  updateFlowProgress(paths.flowState, {
+    verify: { status, snapshot: input.snapshot },
   });
   return {
     task: path.relative(root, taskDir).split(path.sep).join("/"),

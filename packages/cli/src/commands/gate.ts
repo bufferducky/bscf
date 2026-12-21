@@ -11,7 +11,8 @@ import { runVerify } from "./verify.js";
 import {
   initializeTaskContextState,
   loadEvidence,
-  transitionFlowPhase,
+  PENDING_VERIFICATION,
+  updateFlowProgress,
 } from "../utils/contextdb-state.js";
 
 export interface GateCommandOptions {
@@ -72,6 +73,10 @@ export async function runGate(
   };
   const taskId = typeof task.id === "string" ? task.id : path.basename(taskDir);
   const statePaths = initializeTaskContextState(taskDir, taskId);
+  updateFlowProgress(statePaths.flowState, {
+    phase: "verify",
+    verify: PENDING_VERIFICATION,
+  });
   const before = checkContext({ task: taskDir });
   let freshness = before;
   const recovery: EvidenceGate["recovery"] = {
@@ -111,12 +116,14 @@ export async function runGate(
     errors.push(`ContextDB cache is ${freshness.status}`);
   }
 
+  let verified = false;
   if (errors.length === 0) {
     try {
       const verification = runVerify({
         task: options.task,
         acceptance: options.acceptance,
       });
+      verified = true;
       errors.push(...verification.errors);
     } catch (error) {
       errors.push(error instanceof Error ? error.message : String(error));
@@ -124,7 +131,6 @@ export async function runGate(
   }
 
   const status = errors.length === 0 ? "passed" : "blocked";
-  transitionFlowPhase(statePaths.flowState, "verify");
   const gate: EvidenceGate = {
     action: "verify",
     status,
@@ -133,7 +139,18 @@ export async function runGate(
     recorded_at: new Date().toISOString(),
   };
   const evidence = loadEvidence(statePaths.evidence);
-  if (evidence) writeJsonAtomic(statePaths.evidence, { ...evidence, gate });
+  if (evidence) {
+    writeJsonAtomic(statePaths.evidence, {
+      ...evidence,
+      ...(verified ? {} : { status, verification: null }),
+      gate,
+    });
+  }
+  if (!verified) {
+    updateFlowProgress(statePaths.flowState, {
+      verify: { status, snapshot: null },
+    });
+  }
 
   return {
     task: path.relative(root, taskDir).split(path.sep).join("/"),

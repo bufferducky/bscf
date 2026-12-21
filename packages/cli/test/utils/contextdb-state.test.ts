@@ -7,7 +7,7 @@ import {
   initializeTaskContextState,
   loadPins,
   loadFlowState,
-  transitionFlowPhase,
+  updateFlowProgress,
   ZERO_DIGEST,
 } from "../../src/utils/contextdb-state.js";
 
@@ -43,10 +43,12 @@ describe("ContextDB task state", () => {
     fs.mkdirSync(task, { recursive: true });
     const paths = initializeTaskContextState(task, "task-3");
 
-    expect(transitionFlowPhase(paths.flowState, "implementation").phase).toBe(
-      "implementation",
+    expect(
+      updateFlowProgress(paths.flowState, { phase: "implementation" }).phase,
+    ).toBe("implementation");
+    expect(updateFlowProgress(paths.flowState, { phase: "review" }).phase).toBe(
+      "review",
     );
-    expect(transitionFlowPhase(paths.flowState, "review").phase).toBe("review");
     expect(loadFlowState(paths.flowState)?.phase).toBe("review");
   });
 });

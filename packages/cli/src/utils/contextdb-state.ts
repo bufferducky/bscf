@@ -11,7 +11,6 @@ import {
   type FlowState,
   type KnowledgeReceiptsDocument,
   type PolicyBundle,
-  type ContextDbStage,
 } from "@baisui/bscf-core/contextdb";
 import { DIR_NAMES, FILE_NAMES } from "../constants/paths.js";
 import {
@@ -22,6 +21,10 @@ import {
 } from "./workspace-repositories.js";
 
 export const ZERO_DIGEST = "0".repeat(64);
+export const PENDING_VERIFICATION = {
+  status: "pending",
+  snapshot: null,
+} as const;
 
 export interface ContextDbPin {
   kb_id: string;
@@ -72,7 +75,7 @@ export function createInitialFlowState(taskId: string): FlowState {
     },
     planning: { receipt: ZERO_DIGEST, artifact_digest: ZERO_DIGEST },
     review: { snapshot: ZERO_DIGEST, receipt: ZERO_DIGEST },
-    verify: { status: "pending", snapshot: null },
+    verify: { ...PENDING_VERIFICATION },
     offline: { cache_only: false, reason: null },
   };
 }
@@ -205,20 +208,22 @@ export function updateOfflineState(
   return next;
 }
 
-/**
- * 将任务生命周期阶段写入唯一的 ContextDB flow-state sidecar。
- *
- * task.py 负责主任务状态，CLI 负责证据阶段。两者都通过这个 helper
- * 写入 phase，避免 check、review、verify 和 gate 各自维护一份状态映射。
- */
-export function transitionFlowPhase(
+/** Keep phase changes and verification results in one atomic state update. */
+export function updateFlowProgress(
   filePath: string,
-  phase: ContextDbStage,
+  update: Partial<Pick<FlowState, "phase" | "verify">>,
 ): FlowState {
   const current = loadFlowState(filePath);
   if (!current) throw new Error(`Missing or invalid flow state: ${filePath}`);
-  if (current.phase === phase) return current;
-  const next: FlowState = { ...current, phase };
+  const phase = update.phase ?? current.phase;
+  const verify = update.verify ?? current.verify;
+  if (
+    current.phase === phase &&
+    current.verify.status === verify.status &&
+    current.verify.snapshot === verify.snapshot
+  )
+    return current;
+  const next: FlowState = { ...current, phase, verify };
   writeJsonAtomic(filePath, flowStateSchema.parse(next));
   return next;
 }
