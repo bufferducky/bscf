@@ -8,6 +8,7 @@ function git(cwd: string, args: string[]): Buffer {
     cwd,
     env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
     stdio: ["ignore", "pipe", "pipe"],
+    maxBuffer: 64 * 1024 * 1024,
   });
 }
 
@@ -44,9 +45,12 @@ export function repositorySnapshot(cwd: string): string {
     .sort()
     .map((relative) => {
       const file = path.join(root, relative);
-      const value = fs.statSync(file).isFile()
-        ? fs.readFileSync(file).toString("base64")
-        : "";
+      const stat = fs.lstatSync(file);
+      const value = stat.isSymbolicLink()
+        ? fs.readlinkSync(file)
+        : stat.isFile()
+          ? createHash("sha256").update(fs.readFileSync(file)).digest("hex")
+          : "";
       return [relative, value];
     });
   return createHash("sha256")
@@ -60,6 +64,7 @@ function isManagedEvidenceStatus(entry: string): boolean {
 
 function isManagedEvidencePath(relative: string): boolean {
   const normalized = relative.replaceAll("\\", "/");
+  if (normalized.startsWith(".bscf/cache/contextdb/")) return true;
   if (!normalized.startsWith(".bscf/tasks/")) return false;
   return (
     normalized.includes("/evidence.json") ||

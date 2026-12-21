@@ -48,6 +48,13 @@ bscf check --task <task-dir> --command '["pnpm","lint"]' \
   --command '["pnpm","typecheck"]' --command '["pnpm","test"]'
 ```
 
+For supply backend tasks, read the pinned gyl-specs documents and inspect the
+actual diff from each task base, including new files. Review every changed model
+field and complex business method. Run `bscf evaluate --task <task-dir> --json`,
+supply the per-rule semantic judgments (status, findings and reason) via
+`--ai-result <file>` outside the repositories and repeat evaluation. Resolve
+failed or unknown required rules before recording a passed review.
+
 Fix confirmed problems within the task's scope when editing is authorized.
 Review and verify consume `evidence.json`; they do not execute these checks.
 

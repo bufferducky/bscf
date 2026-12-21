@@ -124,6 +124,17 @@ export function mergePolicyBundles(bundles: PolicyBundle[]): PolicyBundle {
  * 使用文档摘要和结构化规则的确定性 SHA-256，保证正文版本变化会使策略摘要失效。
  */
 export function parsePolicyDocument(source: PolicyDocumentSource): PolicyBundle {
+  const policy = discoverPolicyDocument(source);
+  if (!policy) {
+    throw new Error(
+      "ContextDB policy document must declare bscf.kind: policy in metadata or Markdown front matter",
+    );
+  }
+  return policy;
+}
+
+/** 普通知识文档可跳过，已声明的策略必须通过完整校验。 */
+export function discoverPolicyDocument(source: PolicyDocumentSource): PolicyBundle | null {
   const content = source.content;
   if (typeof content !== "string" || !content.trim()) {
     throw new Error("ContextDB policy document content must not be empty");
@@ -132,11 +143,7 @@ export function parsePolicyDocument(source: PolicyDocumentSource): PolicyBundle 
   const metadataPolicy = findPolicyMetadata(source.metadata);
   const frontMatterPolicy = parsePolicyFrontMatter(content);
   const structured = metadataPolicy ?? frontMatterPolicy;
-  if (!structured) {
-    throw new Error(
-      "ContextDB policy document must declare bscf.kind: policy in metadata or Markdown front matter",
-    );
-  }
+  if (!structured) return null;
   return normalizePolicyMetadata(structured, documentDigest);
 }
 

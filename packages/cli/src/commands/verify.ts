@@ -5,6 +5,10 @@ import {
   writeJsonAtomic,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
+import {
+  isSupplyTask,
+  requireSupplyEvaluation,
+} from "../utils/supply-policy.js";
 import { resolveTaskDir } from "./context.js";
 import {
   buildEvidenceInput,
@@ -133,6 +137,14 @@ function validatePolicyEvaluations(
 ): void {
   const state = loadFlowState(evidencePaths(taskDir).flowState);
   const rules = state?.policy.rules;
+  if (isSupplyTask(process.cwd(), taskDir)) {
+    try {
+      requireSupplyEvaluation(process.cwd(), taskDir, evidence);
+    } catch (error) {
+      errors.push(error instanceof Error ? error.message : String(error));
+    }
+    return;
+  }
   if (!rules || Object.keys(rules).length === 0) return;
   if (!evidence.evaluations || evidence.evaluations.length === 0) {
     errors.push("policy evaluations are required, run bscf evaluate");

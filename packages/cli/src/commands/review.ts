@@ -3,6 +3,10 @@ import path from "node:path";
 import { createHash } from "node:crypto";
 import { writeJsonAtomic } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
+import {
+  isSupplyTask,
+  requireSupplyEvaluation,
+} from "../utils/supply-policy.js";
 import { resolveTaskDir } from "./context.js";
 import {
   buildEvidenceInput,
@@ -65,6 +69,9 @@ export function recordReview(
         ? "full"
         : null;
   if (!scope) throw new Error("review scope must be full or incremental");
+  if (status === "passed" && isSupplyTask(root, taskDir)) {
+    requireSupplyEvaluation(root, taskDir, evidence);
+  }
   transitionFlowPhase(paths.flowState, "review");
   const blockingIssues = nonnegative(options.blockingIssues, "blocking issues");
   const validationGaps = nonnegative(options.validationGaps, "validation gaps");

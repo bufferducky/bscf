@@ -5,6 +5,7 @@ import {
   evaluatePolicy,
   parsePolicyDocument,
   policyBundleSchema,
+  resolveVerifier,
   writeJsonAtomic,
   type EvaluationSummary,
   type EvaluationResultInput,
@@ -12,9 +13,11 @@ import {
   type PolicyBundle,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
+import { isSupplyTask, requireSupplyPolicy } from "../utils/supply-policy.js";
 import { resolveTaskDir } from "./context.js";
 import { evidencePaths, loadEvidenceFile } from "../utils/evidence.js";
 import { loadFlowState } from "../utils/contextdb-state.js";
+import { resolveTaskRepositories } from "../utils/workspace-repositories.js";
 import { runBuiltinEvaluation } from "../utils/evaluation-scanners.js";
 
 export interface EvaluateCommandOptions {
@@ -71,7 +74,17 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
   const taskDir = resolveTaskDir(root, options.task);
   const evidence = loadEvidenceFile(taskDir);
   const state = loadFlowState(evidencePaths(taskDir).flowState);
-  const policy = loadPolicy(root, state, options.policy);
+  const supply = isSupplyTask(root, taskDir);
+  const policy = supply
+    ? requireSupplyPolicy(root, taskDir)
+    : loadPolicy(root, state, options.policy);
+  if (
+    supply &&
+    (options.policy || evidence.contextdb.policy_digest !== policy.digest)
+  )
+    throw new Error(
+      "Use the bound supply policy and run bscf check before evaluation",
+    );
   // Commander exposes dashed options in camelCase. Keep the snake_case
   // property for direct callers and previously published integrations.
   const aiResultPath = options.ai_result ?? options.aiResult;
@@ -79,10 +92,18 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
   const aiResults = aiResultPath
     ? loadEvaluationResults(root, aiResultPath)
     : undefined;
+  const targets = supply
+    ? resolveTaskRepositories(root, taskDir).map((repo) => ({
+        root: repo.gitRoot,
+        base: state?.repositories[repo.id]?.base ?? "HEAD",
+      }))
+    : root;
+  if (!targets.length)
+    throw new Error("Supply task has no selected repositories");
   const builtinResults = Object.fromEntries(
     policy.rules
-      .filter((rule) => rule.verifier === "builtin" || isBuiltinRule(rule.id))
-      .map((rule) => [rule.id, runBuiltinEvaluation(root, rule.id)]),
+      .filter((rule) => resolveVerifier(rule) === "builtin")
+      .map((rule) => [rule.id, runBuiltinEvaluation(targets, rule.id)]),
   );
   const trustedPlugins = loadTrustedPlugins(root, pluginRegistryPath);
   const summary = evaluatePolicy({
@@ -111,10 +132,6 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
     task: path.relative(root, taskDir).split(path.sep).join("/"),
     ...summary,
   };
-}
-
-function isBuiltinRule(ruleId: string): boolean {
-  return /(?:secret|logging|danger|format|path)/iu.test(ruleId);
 }
 
 function loadEvaluationResults(

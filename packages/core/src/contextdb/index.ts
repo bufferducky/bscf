@@ -70,6 +70,7 @@ export {
 
 export { readDocumentChunks } from "./documents.js";
 export {
+  discoverPolicyDocument,
   mergePolicyBundles,
   parsePolicyDocument,
   policyBundleSchema,
@@ -90,5 +91,6 @@ export { appendKnowledgeReceipt, loadKnowledgeReceipts } from "./receipts.js";
 export { digestEvidenceInput, evidenceStatusForChecks, hasOpenWarnings } from "./evidence.js";
 export {
   evaluatePolicy,
+  resolveVerifier,
   evaluationStatusForChecks,
 } from "./evaluation.js";

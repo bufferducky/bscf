@@ -29,10 +29,20 @@ interface ChangedFile {
  * 不执行项目命令，也不把文件内容写入评估结果。
  */
 export function runBuiltinEvaluation(
-  root: string,
+  target: string | { root: string; base: string }[],
   ruleId: string,
 ): EvaluationResultInput {
-  const files = readChangedFiles(root);
+  const targets =
+    typeof target === "string" ? [{ root: target, base: "" }] : target;
+  const files = targets.flatMap(({ root, base }) =>
+    readChangedFiles(root, base).map((file) => ({
+      ...file,
+      relative:
+        targets.length > 1
+          ? path.basename(root) + "/" + file.relative
+          : file.relative,
+    })),
+  );
   const id = ruleId.toLowerCase();
   const scan =
     id.includes("secret") || id.includes("logging")
@@ -60,10 +70,20 @@ export function runBuiltinEvaluation(
   };
 }
 
-function readChangedFiles(root: string): ChangedFile[] {
-  const tracked = git(root, ["diff", "--name-only", "HEAD", "--"]).split("\n");
-  const untracked = git(root, ["ls-files", "--others", "--exclude-standard"])
-    .split("\n")
+function readChangedFiles(root: string, base: string): ChangedFile[] {
+  const tracked = base
+    ? git(root, ["diff", "--name-only", "-z", base, "--"]).split("\0")
+    : [
+        ...git(root, ["diff", "--name-only", "-z"]).split("\0"),
+        ...git(root, ["diff", "--cached", "--name-only", "-z"]).split("\0"),
+      ];
+  const untracked = git(root, [
+    "ls-files",
+    "--others",
+    "--exclude-standard",
+    "-z",
+  ])
+    .split("\0")
     .filter(Boolean);
   const names = [...new Set([...tracked, ...untracked])].filter((relative) => {
     if (!relative || relative.startsWith(".bscf/")) return false;
@@ -76,7 +96,7 @@ function readChangedFiles(root: string): ChangedFile[] {
   });
   return names.flatMap((relative) => {
     const file = path.join(root, relative);
-    if (!fs.existsSync(file) || !fs.statSync(file).isFile()) return [];
+    if (!fs.existsSync(file) || !fs.lstatSync(file).isFile()) return [];
     return [{ relative, content: fs.readFileSync(file, "utf8") }];
   });
 }
@@ -123,14 +143,10 @@ function scanFormatting(files: ChangedFile[]): string[] {
 }
 
 function git(root: string, args: string[]): string {
-  try {
-    return execFileSync("git", args, {
-      cwd: root,
-      env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
-      stdio: ["ignore", "pipe", "ignore"],
-      encoding: "utf8",
-    }).trim();
-  } catch {
-    return "";
-  }
+  return execFileSync("git", args, {
+    cwd: root,
+    env: { ...process.env, GIT_OPTIONAL_LOCKS: "0" },
+    stdio: ["ignore", "pipe", "ignore"],
+    encoding: "utf8",
+  });
 }

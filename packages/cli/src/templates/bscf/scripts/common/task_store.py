@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import argparse
 import re
+import subprocess
 import sys
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -99,6 +100,27 @@ BLANK_CHARS = (
     "\u202f\u205f\u3000"                      # narrow nbsp, math space, ideographic space
     "\ufeff"                                  # zero-width no-break space / BOM (JS only)
 )
+
+
+def ensure_supply_policy(repo_root: Path, task_dir: Path) -> bool:
+    """创建和启动供应链任务时复用已绑定规范，首次下载失败允许稍后重试。"""
+    names = {"supply_mall_server", "supply_merchant_server"}
+    task, _ = read_json_checked(task_dir / FILE_TASK_JSON)
+    repositories = (task or {}).get("repositories") or []
+    if repo_root.name not in names and not any((repo_root / name / ".git").exists() for name in names):
+        if not any(isinstance(repo, dict) and (
+            repo.get("id") in names or Path(str(repo.get("path"))).name in names
+        ) for repo in repositories):
+            return True
+    try:
+        result = subprocess.run(
+            ["bscf", "context", "sync", "--ensure", "--task", str(task_dir.resolve())],
+            cwd=repo_root, stdout=sys.stderr, check=False,
+        )
+        return result.returncode == 0
+    except OSError as error:
+        print(f"Cannot load supply-backend policy: {error}", file=sys.stderr)
+        return False
 
 
 def sync_flow_state_phase(task_dir: Path, phase: str) -> bool:
@@ -823,6 +845,8 @@ def cmd_create(args: argparse.Namespace) -> int:
     # Output relative path for script chaining
     print(f"{DIR_WORKFLOW}/{DIR_TASKS}/{dir_name}")
 
+    if not ensure_supply_policy(repo_root, task_dir):
+        print("Supply policy unavailable. task.py start will retry before implementation.", file=sys.stderr)
     run_task_hooks("after_create", task_json_path, repo_root)
     return 0
 

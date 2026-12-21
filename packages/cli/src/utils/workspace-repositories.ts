@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
+import { repositorySnapshot } from "./repository-snapshot.js";
 import { digestJson } from "@baisui/bscf-core/contextdb";
 
 export interface RepositorySpec {
@@ -212,12 +213,10 @@ export function repositoryBranch(repo: string): string {
 }
 
 export function repositoryFingerprint(repo: string): string {
-  const head = repositoryHead(repo);
-  const branch = repositoryBranch(repo);
-  const status = git(repo, ["status", "--porcelain=v1", "-z"]);
-  const diff = git(repo, ["diff", "--no-ext-diff", "--binary"]);
-  const cached = git(repo, ["diff", "--cached", "--no-ext-diff", "--binary"]);
-  return digestJson({ head, branch, status, diff, cached });
+  return digestJson({
+    branch: repositoryBranch(repo),
+    snapshot: repositorySnapshot(repo),
+  });
 }
 
 export function captureRepositorySnapshots(

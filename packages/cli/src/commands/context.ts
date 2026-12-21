@@ -20,6 +20,8 @@ import {
   applyCacheSync,
   cacheDocument,
   gcContextDbCache,
+  loadCacheIndex,
+  readCachedDocument,
   getCacheStatus,
   type ContextDbCacheDocument,
 } from "../utils/contextdb-cache.js";
@@ -33,6 +35,12 @@ import {
   writePins,
   type KnowledgeCachePinsDocument,
 } from "../utils/contextdb-state.js";
+import {
+  SUPPLY_KB,
+  isSupplyTask,
+  requireSupplyPolicy,
+  supplyBundle,
+} from "../utils/supply-policy.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -41,6 +49,8 @@ export interface ContextCommandOptions {
   manifest?: string;
   policy?: string;
   policy_doc?: string[];
+  policyDoc?: string[];
+  ensure?: boolean;
   json?: boolean;
 }
 
@@ -51,6 +61,8 @@ export interface ContextSearchCommandOptions extends ContextCommandOptions {
 }
 
 interface SyncDocumentInput {
+  cached?: ContextDbCacheDocument;
+  name?: string;
   kb_id: string;
   doc_id: string;
   value: Record<string, unknown>;
@@ -113,6 +125,10 @@ export function registerContextCommand(program: Command): void {
   context
     .command("sync")
     .description("Synchronize ContextDB documents into the project cache")
+    .option(
+      "--ensure",
+      "Reuse a complete supply task binding or sync it before work",
+    )
     .option("--task <dir>", "Task directory, relative to the project root")
     .option(
       "--manifest <file>",
@@ -186,19 +202,38 @@ export async function syncContext(
   const taskDir = resolveTaskDir(cwd, options.task);
   const taskJsonPath = path.join(taskDir, FILE_NAMES.TASK_JSON);
   const taskId = readTaskId(taskJsonPath);
+  const supply = isSupplyTask(cwd, taskDir);
+  if (options.ensure && !supply)
+    return { task: taskDir, status: "not_applicable" };
   const statePaths = initializeTaskContextState(taskDir, taskId);
-  const manifest = await loadSyncManifest(
-    cwd,
-    options.manifest,
-    options.policy,
-    options.policy_doc,
-  );
+  if (options.ensure) {
+    try {
+      const current = requireSupplyPolicy(cwd, taskDir);
+      return {
+        task: taskDir,
+        status: "current",
+        policy_digest: current.digest,
+        rules: current.rules.map((rule) => rule.id),
+      };
+    } catch {
+      // 首次绑定、旧任务缺少规则或本地缓存损坏，都从同一知识库补齐。
+    }
+  }
+  const manifest = supply
+    ? await readRemoteManifest(SUPPLY_KB)
+    : await loadSyncManifest(
+        cwd,
+        options.manifest,
+        options.policy,
+        options.policyDoc ?? options.policy_doc,
+      );
+  if (supply) manifest.policy = supplyBundle(manifest.documents);
   const policy = manifest.policy
     ? validatePolicyBundleForUse(policyBundleSchema.parse(manifest.policy))
     : null;
   const documents: ContextDbCacheDocument[] = [];
   for (const input of manifest.documents) {
-    const cached = cacheDocument(cwd, input);
+    const cached = input.cached ?? cacheDocument(cwd, input);
     documents.push(cached);
   }
   const pins =
@@ -207,6 +242,11 @@ export async function syncContext(
       schema_version: 1 as const,
       pins: {},
     } satisfies KnowledgeCachePinsDocument);
+  if (supply) {
+    pins.pins = Object.fromEntries(
+      Object.entries(pins.pins).filter(([, pin]) => pin.kb_id !== SUPPLY_KB),
+    );
+  }
   applyCacheSync(cwd, pins, documents, {
     current_snapshot_id: manifest.snapshot_id ?? null,
     content_hash: manifest.content_hash ?? null,
@@ -216,11 +256,13 @@ export async function syncContext(
   if (policy) updateFlowPolicy(statePaths.flowState, policy);
 
   const sourceDocuments: ContextDbDocumentSource[] = documents.map(
-    (document) => ({
+    (document, index) => ({
       kb_id: document.kb_id,
       doc_id: document.doc_id,
       fragment_index: null,
-      document_summary: `${document.kb_id}/${document.doc_id}`,
+      document_summary:
+        manifest.documents[index]?.name ??
+        `${document.kb_id}/${document.doc_id}`,
       excerpt_summary: null,
       cache_file: document.file,
       digest: document.digest,
@@ -252,6 +294,7 @@ export async function syncContext(
     content_hash: manifest.content_hash ?? null,
     documents: documents.length,
     policy_digest: policy?.digest ?? null,
+    rules: policy?.rules.map((rule) => rule.id),
     receipts_before: existingReceipts?.receipts.length ?? 0,
     receipts_after: nextReceipts.receipts.length,
   };
@@ -450,28 +493,56 @@ async function readRemoteManifest(kb: string): Promise<SyncManifest> {
     "--json",
   ]);
   const rawDocuments = extractArray(list, ["documents", "items", "data"]);
+  const cwd = process.cwd();
+  const index = loadCacheIndex(cwd);
   const documents: SyncDocumentInput[] = [];
+  const count = numberValue(
+    list && typeof list === "object" && "count" in list ? list.count : null,
+  );
+  if (count !== null && count !== rawDocuments.length)
+    throw new Error("Incomplete ContextDB document list");
   for (const raw of rawDocuments) {
-    if (!raw || typeof raw !== "object" || Array.isArray(raw)) continue;
-    const item = raw as Record<string, unknown>;
+    const item = asObject(raw, "ContextDB document");
     const docId = stringValue(item.id) ?? stringValue(item.doc_id);
-    if (!docId) continue;
-    // documents-list 已提供版本元数据。正文读取只调用 document-chunks，策略文档
-    // 另行走 document-get → document-chunks，以避免对整库重复请求元数据。
+    if (!docId || documents.some((doc) => doc.doc_id === docId))
+      throw new Error("Missing or duplicate ContextDB document ID");
+    const name = stringValue(item.name);
+    if (item.ingest_status && item.ingest_status !== "succeeded")
+      throw new Error("ContextDB document is not ready: " + docId);
+    const hash = remoteDigest(item.content_hash, "document content_hash");
+    const cached = index.documents[kb + "/" + docId];
+    if (hash && cached) {
+      try {
+        const value = readCachedDocument(cwd, cached) as Record<
+          string,
+          unknown
+        > | null;
+        if (
+          value?.content_hash === hash &&
+          Array.isArray(value.chunks) &&
+          digestJson(value) === cached.digest &&
+          digestJson(value.metadata ?? null) ===
+            digestJson(item.metadata ?? null)
+        ) {
+          documents.push({ kb_id: kb, doc_id: docId, value, cached, name });
+          continue;
+        }
+      } catch {
+        // 摘要不匹配的缓存按缺失处理，重新下载并校验全部分片。
+      }
+    }
     const chunks = await readRemoteChunks(kb, docId);
-    documents.push(
-      remoteDocumentInput(kb, docId, {
+    documents.push({
+      name,
+      ...remoteDocumentInput(kb, docId, {
         metadata: item.metadata ?? null,
-        content_hash: remoteDigest(
-          item.content_hash,
-          `document '${docId}' content_hash`,
-        ),
+        content_hash: hash,
         current_snapshot_id: stringValue(item.current_snapshot_id) ?? null,
         updated_at: stringValue(item.updated_at) ?? null,
         chunks,
         text: chunks.map((chunk) => documentChunkText(chunk)).join("\n\n"),
       }),
-    );
+    });
   }
   return { documents, updated_at: new Date().toISOString() };
 }

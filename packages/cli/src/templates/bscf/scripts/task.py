@@ -69,6 +69,7 @@ from common.task_store import (
     cmd_add_subtask,
     cmd_remove_subtask,
     sync_flow_state_phase,
+    ensure_supply_policy,
 )
 from common.task_context import (
     cmd_add_context,
@@ -243,6 +244,10 @@ def cmd_start(args: argparse.Namespace) -> int:
         return 1
 
     task_json_path = full_path / FILE_TASK_JSON
+
+    if not ensure_supply_policy(repo_root, full_path):
+        print("Cannot start without supply-backend policy. Retry task.py start after restoring ContextDB.", file=sys.stderr)
+        return 1
 
     if not resolve_context_key():
         # Degraded mode: no session identity available.

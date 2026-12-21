@@ -11,6 +11,7 @@ import {
   type EvidenceWarning,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
+import { isSupplyTask, requireSupplyPolicy } from "../utils/supply-policy.js";
 import {
   initializeTaskContextState,
   ensureTaskRepositories,
@@ -92,6 +93,7 @@ export async function runCheck(
 ): Promise<CheckResult> {
   const root = process.cwd();
   const taskDir = resolveTaskDir(root, options.task);
+  if (isSupplyTask(root, taskDir)) requireSupplyPolicy(root, taskDir);
   const metadata = readTaskJson(taskDir);
   const taskId =
     typeof metadata.id === "string" ? metadata.id : path.basename(taskDir);
@@ -163,7 +165,10 @@ export async function runCheck(
     input_digest: inputDigest,
     contextdb: {
       receipts_digest: receipts ? digestJson(receipts) : null,
-      policy_digest: state ? digestJson(state.policy) : null,
+      policy_digest:
+        state?.policy.rules && Object.keys(state.policy.rules).length
+          ? state.policy.authority
+          : null,
       cache_digests: Object.fromEntries(
         Object.entries(pins?.pins ?? {}).map(([key, pin]) => [key, pin.digest]),
       ),
@@ -408,9 +413,7 @@ function loadConfiguredRepositoryCommands(
       }));
 }
 
-function loadConfiguredCrossChecks(
-  root: string,
-): {
+function loadConfiguredCrossChecks(root: string): {
   id: string;
   cwd: string;
   command: string[];

@@ -177,9 +177,10 @@ function evaluateRule(
   };
 }
 
-function resolveVerifier(rule: PolicyRule): EvaluationRecord["verifier"] {
+export function resolveVerifier(rule: PolicyRule): EvaluationRecord["verifier"] {
   if (rule.verifier && rule.verifier !== "default") return rule.verifier;
   const id = rule.id.toLowerCase();
+  if (id === "backend-logging-structure") return "ai";
   if (/(test|lint|typecheck)/u.test(id)) return "check";
   if (/(secret|logging|danger|format|path)/u.test(id)) return "builtin";
   if (/(comment|code|layout|error|transaction|business|model)/u.test(id)) {
