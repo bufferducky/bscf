@@ -8,6 +8,7 @@ import { syncContext } from "../../src/commands/context.js";
 import { runEvaluate } from "../../src/commands/evaluate.js";
 import { recordReview } from "../../src/commands/review.js";
 import { runVerify } from "../../src/commands/verify.js";
+import { loadCacheIndex } from "../../src/utils/contextdb-cache.js";
 import { loadFlowState } from "../../src/utils/contextdb-state.js";
 import { loadEvidenceFile } from "../../src/utils/evidence.js";
 
@@ -57,14 +58,22 @@ const args = process.argv.slice(2);
 if (!args.includes("--kb-name=gyl-specs")) process.exit(1);
 const id = args[3];
 if (args[1] === "documents-list") {
+  const names = JSON.parse(fs.readFileSync("names.json", "utf8"));
   console.log(JSON.stringify({documents: Object.entries(docs).map(([id, text]) =>
-    ({id, content_hash: createHash("sha256").update(text).digest("hex")}))}));
+    ({id, name: names[id], content_hash: createHash("sha256").update(text).digest("hex")}))}));
 } else if (args[1] === "document-chunks") {
   fs.appendFileSync("downloads", id + "\\n");
   console.log(JSON.stringify({total: 1, chunks: [{index: 0, content: docs[id]}]}));
 } else process.exit(2);
 `,
       { mode: 0o755 },
+    );
+    fs.writeFileSync(
+      "names.json",
+      JSON.stringify({
+        guide: "普通指南.md",
+        comments: "供应链后端注释规范.md",
+      }),
     );
     vi.stubEnv("PATH", root + path.delimiter + process.env.PATH);
   });
@@ -78,6 +87,11 @@ if (args[1] === "documents-list") {
   it("binds Markdown, reuses offline pins and only downloads changed or corrupt documents", async () => {
     const first = await syncContext({ task, ensure: true });
     expect(first.rules).toEqual(["backend-comments"]);
+    const catalog = ".bscf/cache/contextdb/目录.md";
+    const initialEntry = loadCacheIndex(root).documents["gyl-specs/comments"];
+    expect(fs.readFileSync(catalog, "utf8")).toContain(
+      `[供应链后端注释规范.md](./${initialEntry.digest}.json)`,
+    );
     const receipt = path.join(task, "knowledge-receipts.json");
     const before = fs.readFileSync(receipt, "utf8");
     fs.renameSync("docs.json", "offline");
@@ -85,12 +99,42 @@ if (args[1] === "documents-list") {
       status: "current",
     });
     expect(fs.readFileSync(receipt, "utf8")).toBe(before);
+    fs.renameSync("offline", "docs.json");
+    fs.writeFileSync(
+      "names.json",
+      JSON.stringify({
+        guide: "普通指南.md",
+        comments: "供应链模型注释规范.md",
+      }),
+    );
+    const renamed = await syncContext({ task });
+    expect(renamed.policy_digest).toBe(first.policy_digest);
+    expect(loadCacheIndex(root).documents["gyl-specs/comments"]).toEqual({
+      ...initialEntry,
+      name: "供应链模型注释规范.md",
+    });
+    expect(fs.readFileSync("downloads", "utf8").trim().split("\n")).toEqual([
+      "guide",
+      "comments",
+    ]);
+    expect(fs.readFileSync(catalog, "utf8")).toContain(
+      `[供应链模型注释规范.md](./${initialEntry.digest}.json)`,
+    );
     fs.writeFileSync(
       "docs.json",
       JSON.stringify({ guide: "# 普通指南", comments: header + "\n更新" }),
     );
     const second = await syncContext({ task });
     expect(second.policy_digest).not.toBe(first.policy_digest);
+    const updated = loadCacheIndex(root).documents["gyl-specs/comments"];
+    expect(updated.digest).not.toBe(initialEntry.digest);
+    const catalogText = fs.readFileSync(catalog, "utf8");
+    expect(catalogText).toContain(
+      `[供应链模型注释规范.md](./${updated.digest}.json)`,
+    );
+    expect(catalogText).toContain(
+      `[供应链模型注释规范.md（${initialEntry.digest.slice(0, 12)}）](./${initialEntry.digest}.json)`,
+    );
     const sources = JSON.parse(before).receipts[0].sources as {
       cache_file: string;
     }[];

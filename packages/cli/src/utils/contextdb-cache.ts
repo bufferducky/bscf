@@ -8,6 +8,7 @@ import {
   writeKnowledgeCache,
 } from "@baisui/bscf-core/contextdb";
 import { FILE_NAMES, PATHS } from "../constants/paths.js";
+import { writeFileAtomic } from "./atomic-write.js";
 import {
   loadPins,
   type ContextDbPin,
@@ -17,6 +18,7 @@ import {
 export interface ContextDbCacheDocument {
   kb_id: string;
   doc_id: string;
+  name?: string;
   digest: string;
   file: string;
   required: boolean;
@@ -87,7 +89,112 @@ export function loadCacheIndex(cwd: string): ContextDbCacheIndex {
 }
 
 export function writeCacheIndex(cwd: string, index: ContextDbCacheIndex): void {
-  writeJsonAtomic(getContextDbCacheIndexPath(cwd), parseCacheIndex(index));
+  const parsed = parseCacheIndex(index);
+  writeJsonAtomic(getContextDbCacheIndexPath(cwd), parsed);
+  const directory = getContextDbCacheDir(cwd);
+  const catalogFile = path.join(directory, "目录.md");
+  try {
+    writeFileAtomic(catalogFile, renderCacheCatalog(directory, parsed));
+  } catch (error) {
+    console.warn(
+      `Cannot refresh ContextDB cache catalog ${catalogFile}: ${String(error)}`,
+    );
+  }
+}
+
+/** Build a browsable view from the cache index and the files on disk. */
+function renderCacheCatalog(
+  directory: string,
+  index: ContextDbCacheIndex,
+): string {
+  const files = fs.readdirSync(directory, { withFileTypes: true });
+  const available = new Set(
+    files
+      .filter(
+        (file) => file.isFile() && /^[a-f0-9]{64}\.json$/u.test(file.name),
+      )
+      .map((file) => file.name),
+  );
+  const current = Object.values(index.documents)
+    .map((document) => ({
+      ...document,
+      displayName:
+        (typeof document.name === "string" && document.name.trim()) ||
+        document.doc_id,
+    }))
+    .sort(
+      (a, b) =>
+        a.kb_id.localeCompare(b.kb_id) ||
+        a.displayName.localeCompare(b.displayName, "zh-CN") ||
+        a.doc_id.localeCompare(b.doc_id),
+    );
+  const lines = [
+    "# ContextDB 文档缓存目录",
+    "",
+    "由 BSCF 根据 [缓存索引](./index.json) 生成。点击文档名称可打开对应的缓存文件。",
+    "",
+    "| 文档名称 | 知识库 | 文档 ID | 版本摘要 |",
+    "| --- | --- | --- | --- |",
+  ];
+  const indexed = new Set<string>();
+  for (const document of current) {
+    // Links depend on validated digests. Remote display names are plain text.
+    const file = `${document.digest}.json`;
+    indexed.add(file);
+    const label = escapeCatalogText(document.displayName);
+    const link = available.has(file)
+      ? `[${label}](./${file})`
+      : `${label}（缓存缺失）`;
+    lines.push(
+      `| ${link} | ${escapeCatalogText(document.kb_id)} | ${escapeCatalogText(document.doc_id)} | ${document.digest.slice(0, 12)} |`,
+    );
+  }
+  const older = [...available].filter((file) => !indexed.has(file)).sort();
+  if (older.length) {
+    const names = new Map(
+      current.map((document) => [
+        `document:${document.kb_id}:${document.doc_id}`,
+        document.displayName,
+      ]),
+    );
+    lines.push(
+      "",
+      "## 索引外的缓存文件",
+      "",
+      "历史版本使用可匹配的当前文档名称。对应版本可通过任务回执核对。",
+      "",
+    );
+    for (const file of older) {
+      const key = readCatalogCacheKey(path.join(directory, file));
+      const name = key ? names.get(key) : undefined;
+      const label = name
+        ? `${escapeCatalogText(name)}（${file.slice(0, 12)}）`
+        : file;
+      lines.push(`- [${label}](./${file})`);
+    }
+  }
+  return lines.join("\n") + "\n";
+}
+
+function readCatalogCacheKey(file: string): string | undefined {
+  try {
+    const envelope = JSON.parse(fs.readFileSync(file, "utf-8")) as {
+      key?: unknown;
+    } | null;
+    return typeof envelope?.key === "string" ? envelope.key : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+function escapeCatalogText(text: string): string {
+  return text
+    .replace(/\s+/gu, " ")
+    .trim()
+    .replace(
+      /[&<>"'\\`*_~[\]|!]/gu,
+      (character) => `&#${character.charCodeAt(0)};`,
+    );
 }
 
 export function cacheDocument(

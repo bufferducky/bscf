@@ -234,7 +234,7 @@ export async function syncContext(
   const documents: ContextDbCacheDocument[] = [];
   for (const input of manifest.documents) {
     const cached = input.cached ?? cacheDocument(cwd, input);
-    documents.push(cached);
+    documents.push(input.name ? { ...cached, name: input.name } : cached);
   }
   const pins =
     loadPins(statePaths.pins) ??
@@ -834,6 +834,7 @@ function parseManifest(input: unknown): SyncManifest {
     return {
       kb_id: kbId,
       doc_id: docId,
+      name: stringValue(document.name),
       value,
       required: document.required === true,
       digest: stringValue(document.digest),
