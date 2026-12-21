@@ -8,12 +8,23 @@ import { syncContext } from "../../src/commands/context.js";
 import { runEvaluate } from "../../src/commands/evaluate.js";
 import { recordReview } from "../../src/commands/review.js";
 import { runVerify } from "../../src/commands/verify.js";
-import { loadCacheIndex } from "../../src/utils/contextdb-cache.js";
+import {
+  gcContextDbCache,
+  loadCacheIndex,
+} from "../../src/utils/contextdb-cache.js";
 import { loadFlowState } from "../../src/utils/contextdb-state.js";
 import { loadEvidenceFile } from "../../src/utils/evidence.js";
 
 const task = ".bscf/tasks/stores";
 const repo = "supply_mall_server";
+const catalogBase = ".bscf/cache/contextdb/";
+function catalogPath(file: string): string {
+  return file
+    .slice(catalogBase.length)
+    .split("/")
+    .map(encodeURIComponent)
+    .join("/");
+}
 const check = {
   task,
   command: [JSON.stringify([process.execPath, "--version"])],
@@ -89,8 +100,11 @@ if (args[1] === "documents-list") {
     expect(first.rules).toEqual(["backend-comments"]);
     const catalog = ".bscf/cache/contextdb/目录.md";
     const initialEntry = loadCacheIndex(root).documents["gyl-specs/comments"];
+    expect(initialEntry.file).toBe(
+      `${catalogBase}gyl-specs/供应链后端注释规范--${initialEntry.digest.slice(0, 12)}.json`,
+    );
     expect(fs.readFileSync(catalog, "utf8")).toContain(
-      `[供应链后端注释规范.md](./${initialEntry.digest}.json)`,
+      `[供应链后端注释规范.md](./${catalogPath(initialEntry.file)})`,
     );
     const receipt = path.join(task, "knowledge-receipts.json");
     const before = fs.readFileSync(receipt, "utf8");
@@ -118,7 +132,7 @@ if (args[1] === "documents-list") {
       "comments",
     ]);
     expect(fs.readFileSync(catalog, "utf8")).toContain(
-      `[供应链模型注释规范.md](./${initialEntry.digest}.json)`,
+      `[供应链模型注释规范.md](./${catalogPath(initialEntry.file)})`,
     );
     fs.writeFileSync(
       "docs.json",
@@ -128,12 +142,15 @@ if (args[1] === "documents-list") {
     expect(second.policy_digest).not.toBe(first.policy_digest);
     const updated = loadCacheIndex(root).documents["gyl-specs/comments"];
     expect(updated.digest).not.toBe(initialEntry.digest);
+    expect(updated.file).toBe(
+      `${catalogBase}gyl-specs/供应链模型注释规范--${updated.digest.slice(0, 12)}.json`,
+    );
     const catalogText = fs.readFileSync(catalog, "utf8");
     expect(catalogText).toContain(
-      `[供应链模型注释规范.md](./${updated.digest}.json)`,
+      `[供应链模型注释规范.md](./${catalogPath(updated.file)})`,
     );
     expect(catalogText).toContain(
-      `[供应链模型注释规范.md（${initialEntry.digest.slice(0, 12)}）](./${initialEntry.digest}.json)`,
+      `[供应链模型注释规范.md（${initialEntry.digest.slice(0, 12)}）](./${catalogPath(initialEntry.file)})`,
     );
     const sources = JSON.parse(before).receipts[0].sources as {
       cache_file: string;
@@ -146,6 +163,12 @@ if (args[1] === "documents-list") {
       "comments",
       "guide",
     ]);
+    expect(gcContextDbCache(root).retained).toContain(initialEntry.digest);
+    expect(fs.existsSync(initialEntry.file)).toBe(true);
+    fs.unlinkSync(receipt);
+    expect(gcContextDbCache(root).removed).toContain(initialEntry.digest);
+    expect(fs.existsSync(initialEntry.file)).toBe(false);
+    expect(fs.existsSync(updated.file)).toBe(true);
   });
 
   it("rejects missing and duplicate policy before overwriting the last good binding", async () => {
