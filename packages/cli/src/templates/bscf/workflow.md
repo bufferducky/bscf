@@ -252,7 +252,7 @@ Tools: `bscf-implement` / `bscf-research` are sub-agent types only (Task/Agent t
 Flow: `bscf-implement` -> `bscf-check` -> `bscf-update-spec` -> commit (Phase 3.4) -> `/bscf:finish-work`.
 Main-session default: dispatch implement/check sub-agents. Sub-agent self-exemption: if already running as `bscf-implement`, do NOT spawn another `bscf-implement` or `bscf-check`; if already running as `bscf-check`, do NOT spawn another `bscf-check` or `bscf-implement`. Dispatch is main session only.
 Dispatch prompt starts with `Active task: <task path from task.py current>`. Read context: jsonl entries -> `prd.md` -> `design.md if present` -> `implement.md if present`.
-For supply backend work, run `bscf context sync --ensure --task <task-dir>` on resume. Read the pinned gyl-specs policy texts before editing. Run check → evaluate (including AI judgments) → full review → verify before handoff.
+For supply backend work, run `bscf context sync --ensure --task <task-dir>` on resume. Read pinned gyl-specs before editing. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
 Record and verify final review evidence before Phase 3.4 manual commit handoff.
 [/workflow-state:in_progress]
 
@@ -265,7 +265,7 @@ Record and verify final review evidence before Phase 3.4 manual commit handoff.
 Flow: `bscf-before-dev` -> edit -> `bscf-check` -> validation -> `bscf-update-spec` -> commit (Phase 3.4) -> `/bscf:finish-work`.
 Do not dispatch implement/check sub-agents in inline mode.
 Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, plus relevant spec/research loaded by skills.
-For supply backend work, run `bscf context sync --ensure --task <task-dir>` on resume. Read the pinned gyl-specs policy texts before editing. Run check → evaluate (including AI judgments) → full review → verify before handoff.
+For supply backend work, run `bscf context sync --ensure --task <task-dir>` on resume. Read pinned gyl-specs before editing. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
 Record and verify final review evidence before Phase 3.4 manual commit handoff.
 [/workflow-state:in_progress-inline]
 
@@ -555,6 +555,11 @@ The platform prelude auto-handles the context load requirement:
 [/codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
 
 #### 2.2 Quality check `[required · repeatable]`
+
+For supply backend tasks, follow the `bscf-check` skill even on a short review request.
+Sync the task before checks. Read the pinned policies and submit a judgment for
+every rule via `bscf evaluate --ai-result`, including built-in scans. Trace request
+fields through shared logging code. Report failures before recording review and verification.
 
 [Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 

@@ -166,6 +166,42 @@ describe("ContextDB policy evaluation", () => {
     });
   });
 
+  it.each([
+    ["passed", "failed", "failed"],
+    ["failed", "passed", "failed"],
+    ["failed", "failed", "failed"],
+    ["passed", "passed", "passed"],
+    ["passed", undefined, "passed"],
+    ["failed", undefined, "failed"],
+    [undefined, "passed", "unknown"],
+    [undefined, "failed", "failed"],
+    ["passed", "unknown", "unknown"],
+    ["failed", "unknown", "failed"],
+  ] as const)("combines scanner %s and AI %s into %s", (scanner, ai, expected) => {
+    const id = "backend-logging-secrets";
+    const summary = evaluatePolicy({
+      policy: policy([{ id, enforcement: "required", digest }]),
+      check_status: "passed",
+      tests: [passedTest],
+      plugins: noPlugins,
+      diff_digest: digest,
+      check_input_digest: digest,
+      builtin_results: scanner && {
+        [id]: { status: scanner, findings: scanner === "failed" ? ["literal"] : [] },
+      },
+      ai_results: ai && {
+        [id]: { status: ai, findings: ai === "failed" ? ["raw request body"] : [] },
+      },
+    });
+    expect(summary.records[0]?.status).toBe(expected);
+    expect(summary.blocking_rules).toEqual(expected === "passed" ? [] : [id]);
+    if (scanner === "failed") expect(summary.records[0]?.findings).toContain("literal");
+    if (ai === "failed") {
+      expect(summary.records[0]?.findings).toContain("raw request body");
+      expect(summary.records[0]?.reason).toContain("AI");
+    }
+  });
+
   it("requires a trusted registry entry before consuming plugin evidence", () => {
     const plugin: EvidencePlugin = {
       id: "authorization-tests",

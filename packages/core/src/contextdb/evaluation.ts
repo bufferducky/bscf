@@ -117,11 +117,30 @@ function evaluateRule(
       "AI semantic evaluator",
     ));
   } else if (verifier === "builtin") {
-    const result = input.builtin_results?.[rule.id];
-    ({ status, findings, reason } = readExternalResult(
-      result,
+    const scan = readExternalResult(
+      input.builtin_results?.[rule.id],
       "built-in scanner",
-    ));
+    );
+    ({ status, findings, reason } = scan);
+
+    // 内置扫描只覆盖部分模式。语义复核可补充动态数据流证据，任一失败都要保留。
+    const review = input.ai_results?.[rule.id];
+    if (review && review.status !== "skipped") {
+      if (review.status === "failed" || status === "failed") {
+        status = "failed";
+      } else if (review.status === "unknown") {
+        status = "unknown";
+      }
+      findings = [...new Set([...findings, ...(review.findings ?? [])])];
+      reason = [
+        "builtin=" + scan.status,
+        scan.reason,
+        "AI=" + review.status,
+        review.reason,
+      ]
+        .filter(Boolean)
+        .join(" | ");
+    }
   } else if (verifier === "plugin") {
     const pluginId = rule.plugin_id;
     const plugin =

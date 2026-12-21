@@ -38,6 +38,14 @@ Read the specific guideline files referenced — the index is a pointer, not the
 
 ## Step 3: Run Project Checks
 
+For supply backend tasks, run `bscf context sync --ensure --task <task-dir>`
+before `bscf check`. Read the pinned gyl-specs policies and review each rule
+against the task baseline in every selected repository, including new files.
+Inspect changed model fields and complex business methods. For built-in rules,
+also trace runtime data flows such as request bodies reaching access logs.
+Include those judgments under the same rule IDs in the AI result file
+(status, findings with file and line, reason). Keep credentials out of findings.
+
 Use the explicit BSCF check entry to run the project's lint, type-check, test,
 and trusted plugin checks. Each command is passed as a JSON argv array so the
 same execution result can be reused by review and verify without running it a
@@ -48,12 +56,9 @@ bscf check --task <task-dir> --command '["pnpm","lint"]' \
   --command '["pnpm","typecheck"]' --command '["pnpm","test"]'
 ```
 
-For supply backend tasks, read the pinned gyl-specs documents and inspect the
-actual diff from each task base, including new files. Review every changed model
-field and complex business method. Run `bscf evaluate --task <task-dir> --json`,
-supply the per-rule semantic judgments (status, findings and reason) via
-`--ai-result <file>` outside the repositories and repeat evaluation. Resolve
-failed or unknown required rules before recording a passed review.
+For supply backend tasks, run `bscf evaluate --task <task-dir> --ai-result <file> --json` with that file
+outside the repositories. Report all blocking rules. After fixes, rerun checks
+and evaluation before full review and verification.
 
 Fix confirmed problems within the task's scope when editing is authorized.
 Review and verify consume `evidence.json`; they do not execute these checks.
