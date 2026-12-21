@@ -6,7 +6,7 @@ These instructions are for AI assistants working in this project.
 This project is managed by BSCF. The working knowledge you need lives under `.bscf/`:
 
 - `.bscf/workflow.md` — development phases, when to create tasks, skill routing
-- `.bscf/spec/` — package- and layer-scoped coding guidelines (read before writing code in a given layer)
+- Development guidelines — supply-chain frontend and backend tasks use the pinned ContextDB `gyl-specs` documents. Projects using local specs read `.bscf/spec/` before writing code.
 - `.bscf/workspace/` — per-developer journals and session traces
 - `.bscf/tasks/` — active and archived tasks (PRDs, research, jsonl context)
 

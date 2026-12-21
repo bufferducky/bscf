@@ -12,11 +12,12 @@ Resume work on the current task — pick up at the right phase/step in `.bscf/wo
 
 Confirms: current task, git state, recent commits.
 
-When resuming implementation in `supply_mall_server` or `supply_merchant_server`, run
+When resuming implementation in `baisui-supply-ams`, `supply_mall_server`, or `supply_merchant_server`, run
 `bscf context sync --ensure --task "<task-path>" --json` before editing or reusing evidence.
 Read the bound policy documents from the current `entries[].file` paths in
 `bscf context check --task "<task-path>" --json`. Match their digests to the
-latest `contextdb.sync` receipt. If synchronization fails, resolve the reported error before implementation.
+latest `contextdb.sync` receipt. Use the applicable frontend or backend index
+from the bound `gyl-specs` cache. Resolve synchronization failures before implementation.
 
 ## Step 2: Load the Phase Index
 
@@ -39,7 +40,7 @@ Shows the Phase Index (Plan / Execute / Finish) with routing + skill mapping.
 - `status=in_progress` + recorded full check still current → **3.3** (spec update) → **3.4** (manual commit handoff)
 - `status=completed` (rare; usually archived immediately) → archive flow
 
-For a supply backend task, only a successful
+For a supply-chain frontend or backend task, only a successful
 `bscf verify --task "<task-path>" --acceptance "<task-path>/acceptance.json" --json`
 allows reuse and handoff. A Python report alone cannot authorize handoff.
 Return to **2.2** on any failure, including missing or incomplete acceptance IDs.

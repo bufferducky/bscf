@@ -18,11 +18,13 @@ changes, and new files. Preserve other work and honor read-only requests.
 
 ## Step 2: Read Task Artifacts and Applicable Specs
 
-For supply backend work, including short requests such as “开发完成，帮我检查”,
+For supply-chain frontend and backend work, including short requests such as “开发完成，帮我检查”,
 run `bscf context sync --ensure --task "<task-path>" --json`. Stop if it fails.
 Run `bscf context check --task "<task-path>" --json` and read the relevant
 pinned gyl-specs documents from the current `entries[].file` paths before
 reviewing the diff. Match their digests to the latest `contextdb.sync` receipt.
+Use only the bound `gyl-specs` documents as development standards for supply tasks.
+Load the applicable frontend or backend index, or both for mixed tasks.
 
 Read the current task artifacts in order:
 
@@ -34,7 +36,7 @@ Read the current task artifacts in order:
 python3 ./.bscf/scripts/get_context.py --mode packages
 ```
 
-For each changed package/layer, read the spec index and follow its **Quality Check** section:
+For projects using local specs, read the spec index for each changed package/layer and follow its **Quality Check** section:
 
 ```bash
 cat .bscf/spec/<package>/<layer>/index.md
@@ -44,10 +46,11 @@ Read the specific guideline files referenced — the index is a pointer, not the
 
 ## Step 3: Run Project Checks
 
-For supply backend tasks, review each pinned gyl-specs rule
-against the task baseline in every selected repository, including new files.
-Inspect changed model fields and complex business methods. For built-in rules,
-also trace runtime data flows such as request bodies reaching access logs.
+For supply tasks, review each pinned gyl-specs rule against the task baseline
+in the applicable repositories, including new files. For frontend rules, use
+the six published frontend guidelines. For backend rules, inspect changed
+model fields and complex business methods, and trace sensitive data flows
+for the logging rule.
 Include those judgments under the same rule IDs in the AI result file
 (status, findings with file and line, reason). Keep credentials out of findings.
 
@@ -67,7 +70,7 @@ with actual judgments for every policy rule. Always include `backend-logging-sec
 when required, even after a clean scan. Missing or skipped judgments block delivery.
 Never relabel an old result with a new binding.
 
-For supply backend tasks, run `bscf evaluate --task <task-dir> --ai-result <file> --json` with that file
+For supply tasks, run `bscf evaluate --task <task-dir> --ai-result <file> --json` with that file
 outside the repositories. Report all blocking rules. After fixes, rerun checks
 and evaluation before full review and verification.
 
@@ -98,7 +101,7 @@ the final report and record.
 
 ### Spec Sync
 
-- [ ] Does `.bscf/spec/` need updates? (new patterns, conventions, lessons learned)
+- [ ] Does the authoritative spec need an update? For supply tasks, propose the change in `gyl-specs`.
 
 > "If I fixed a bug or discovered something non-obvious, should I document it so future me won't hit the same issue?" → If YES, update the relevant spec doc.
 

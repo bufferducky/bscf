@@ -104,14 +104,20 @@ BLANK_CHARS = (
 
 def is_supply_task(repo_root: Path, task_dir: Path) -> bool:
     """Match the CLI's precedence for explicit scope and workspace fallback."""
-    names = {"supply_mall_server", "supply_merchant_server"}
-    if repo_root.name in names:
+    names = {"supply_mall_server", "supply_merchant_server", "baisui-supply-ams"}
+
+    def supply_name(name: object) -> bool:
+        return isinstance(name, str) and (
+            name in names or name.startswith("baisui-supply-ams-")
+        )
+
+    if supply_name(repo_root.name):
         return True
     task, _ = read_json_checked(task_dir / FILE_TASK_JSON)
     repositories = (task or {}).get("repositories")
     if isinstance(repositories, list) and repositories:
         return any(isinstance(repo, dict) and (
-            repo.get("id") in names or Path(str(repo.get("path"))).name in names
+            supply_name(repo.get("id")) or supply_name(Path(str(repo.get("path")).replace("\\", "/")).name)
         ) for repo in repositories)
     return any((repo_root / name / ".git").exists() for name in names)
 
@@ -127,7 +133,7 @@ def ensure_supply_policy(repo_root: Path, task_dir: Path) -> bool:
         )
         return result.returncode == 0
     except OSError as error:
-        print(f"Cannot load supply-backend policy: {error}", file=sys.stderr)
+        print(f"Cannot load supply policy: {error}", file=sys.stderr)
         return False
 
 

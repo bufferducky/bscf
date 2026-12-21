@@ -26,7 +26,10 @@ Creates `.bscf/.developer` (gitignored) + `.bscf/workspace/<your-name>/`.
 
 ### Spec System
 
-`.bscf/spec/` holds coding guidelines organized by package and layer.
+Projects using local specs organize them in `.bscf/spec/` by package and layer.
+For supply-chain frontend and backend tasks, ContextDB `gyl-specs` is the sole
+development standards source. Read the task's pinned cache copies and use local
+workflow files for BSCF instructions.
 
 - `.bscf/spec/<package>/<layer>/index.md` — entry point with **Pre-Development Checklist** + **Quality Check**. Actual guidelines live in the `.md` files it points to.
 - `.bscf/spec/guides/index.md` — cross-package thinking guides.
@@ -252,7 +255,7 @@ Tools: `bscf-implement` / `bscf-research` are sub-agent types only (Task/Agent t
 Flow: `bscf-implement` -> `bscf-check` -> `bscf-update-spec` -> commit (Phase 3.4) -> `/bscf:finish-work`.
 Main-session default: dispatch implement/check sub-agents. Sub-agent self-exemption: if already running as `bscf-implement`, do NOT spawn another `bscf-implement` or `bscf-check`; if already running as `bscf-check`, do NOT spawn another `bscf-check` or `bscf-implement`. Dispatch is main session only.
 Dispatch prompt starts with `Active task: <task path from task.py current>`. Read context: jsonl entries -> `prd.md` -> `design.md if present` -> `implement.md if present`.
-For supply backend work, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned gyl-specs text using the current `entries[].file` paths from `bscf context check --task <task-dir> --json`. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
+For supply-chain frontend and backend work, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned gyl-specs text using the current `entries[].file` paths from `bscf context check --task <task-dir> --json`. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
 Record and verify final review evidence before Phase 3.4 manual commit handoff.
 [/workflow-state:in_progress]
 
@@ -265,7 +268,7 @@ Record and verify final review evidence before Phase 3.4 manual commit handoff.
 Flow: `bscf-before-dev` -> edit -> `bscf-check` -> validation -> `bscf-update-spec` -> commit (Phase 3.4) -> `/bscf:finish-work`.
 Do not dispatch implement/check sub-agents in inline mode.
 Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, plus relevant spec/research loaded by skills.
-For supply backend work, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned gyl-specs text using the current `entries[].file` paths from `bscf context check --task <task-dir> --json`. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
+For supply-chain frontend and backend work, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned gyl-specs text using the current `entries[].file` paths from `bscf context check --task <task-dir> --json`. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
 Record and verify final review evidence before Phase 3.4 manual commit handoff.
 [/workflow-state:in_progress-inline]
 
@@ -418,7 +421,7 @@ Curate `implement.jsonl` and `check.jsonl` so the Phase 2 sub-agents get the rig
 **Format**: one JSON object per line — `{"file": "<path>", "reason": "<why>"}`. Paths are repo-root relative.
 
 **What to put in**:
-- **Spec files** — `.bscf/spec/<package>/<layer>/index.md` and any specific guideline files (`error-handling.md`, `conventions.md`, etc.) relevant to this task
+- **Spec files** — For supply tasks, use the applicable pinned `gyl-specs` index and documents. For projects using local specs, use `.bscf/spec/<package>/<layer>/index.md` and its relevant guidelines.
 - **Research files** — `{TASK_DIR}/research/*.md` that the sub-agent will need to consult
 
 **What NOT to put in**:
@@ -501,7 +504,7 @@ Goal: turn reviewed planning artifacts into code that passes quality checks.
 
 #### 2.1 Implement `[required · repeatable]`
 
-For supply backend implementation or resume, run `bscf context sync --ensure --task <task-dir> --json`.
+For supply-chain frontend and backend implementation or resume, run `bscf context sync --ensure --task <task-dir> --json`.
 Stop on failure. Read applicable pinned gyl-specs documents from the current `entries[].file` paths in
 `bscf context check --task <task-dir> --json` before edits. Match their digests to the latest `contextdb.sync` receipt.
 
@@ -560,7 +563,7 @@ The platform prelude auto-handles the context load requirement:
 
 #### 2.2 Quality check `[required · repeatable]`
 
-For supply backend tasks, follow the `bscf-check` skill even on a short review request.
+For supply-chain frontend and backend tasks, follow the `bscf-check` skill even on a short review request.
 Run `bscf context sync --ensure --task <task-dir> --json` first. Stop on failure.
 Read the pinned policies from the current `entries[].file` paths in
 `bscf context check --task <task-dir> --json`. Match their digests to the latest `contextdb.sync` receipt.
@@ -595,7 +598,7 @@ If issues are found → fix → re-check, until green.
 
 [/codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
 
-**Final pass (before Phase 3.4 commit)**: the last 2.2 of a task must run full-scope, not just on the latest implement chunk. List all affected packages with `python3 ./.bscf/scripts/get_context.py --mode packages`, then load each package's spec index Quality Check section. This catches cross-layer / multi-package issues a mid-iteration local 2.2 cannot.
+**Final pass (before Phase 3.4 commit)**: the last 2.2 of a task must run full-scope, not just on the latest implement chunk. List all affected packages with `python3 ./.bscf/scripts/get_context.py --mode packages`, then load the applicable quality rules from the bound `gyl-specs` documents for supply tasks, or from the local spec index for projects using local specs. This catches cross-layer / multi-package issues a mid-iteration local 2.2 cannot.
 
 **Review evidence**
 
@@ -633,7 +636,7 @@ unavailable. Create their run directory and report first. The result updates
 `latest.json` only after the run result has been written. Keep older reports
 as history.
 
-For supply backend tasks, Python captures and reports are supplemental. Record the
+For supply-chain frontend and backend tasks, Python captures and reports are supplemental. Record the
 actual CLI review after evaluation, using `--status blocked` for blocked or read-only work.
 Use `--status passed --scope full` only with no blockers or gaps. Map every approved
 PRD ID exactly once in `<task-path>/acceptance.json` with status and evidence.
@@ -686,11 +689,11 @@ Load the `bscf-update-spec` skill and review whether this task produced new know
 - Pitfalls you hit
 - New technical decisions
 
-Update the docs under `.bscf/spec/` accordingly. Even if the conclusion is "nothing to update", walk through the judgment.
+For supply tasks, propose revisions to the authoritative `gyl-specs` documents and follow the team's publication process. For projects using local specs, update the relevant files under `.bscf/spec/`. Even if the conclusion is "nothing to update", walk through the judgment.
 
 #### 3.4 Commit changes `[required · once]`
 
-**Spec-sync preamble**: before drafting commits, ask: did this task fix a bug or surface non-obvious knowledge that should land in `.bscf/spec/` so future-you (or future-AI) doesn't repeat the mistake? If yes, return to Phase 3.3 first — spec writes belong in the same task's commit batch, not as a forgotten follow-up.
+**Spec-sync preamble**: before drafting commits, ask: did this task fix a bug or surface non-obvious knowledge that belongs in the authoritative spec so future tasks can apply it? If yes, return to Phase 3.3 first — spec writes belong in the same task's commit batch, not as a forgotten follow-up.
 
 Before the manual commit handoff, apply the review-evidence checks in Phase 2.2.
 Recheck the current code and rules after spec updates. Missing or stale evidence

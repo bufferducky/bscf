@@ -1,7 +1,7 @@
 Read the relevant development guidelines before starting your task.
 
-For supply backend work, run `bscf context sync --ensure --task "<task-path>" --json`
-before implementation or resume. Stop on failure. Run `bscf context check --task "<task-path>" --json` and read the relevant pinned
+For supply-chain frontend and backend work, run `bscf context sync --ensure --task "<task-path>" --json`
+before implementation or resume. Stop on failure. For a supply task, `gyl-specs` is the only source of development rules. Run `bscf context check --task "<task-path>" --json` and read the relevant pinned
 gyl-specs documents from the current `entries[].file` paths. Match their
 digests to the latest `contextdb.sync` receipt.
 
@@ -11,6 +11,8 @@ Execute these steps:
    - `prd.md` for requirements and acceptance criteria
    - `design.md` if present for technical design
    - `implement.md` if present for execution order and validation plan
+
+For supply tasks, apply the appropriate frontend or backend index and referenced documents from the task's pinned `gyl-specs` cache. For mixed tasks, read both applicable sets. Skip steps 2–6, which apply to projects using local specs.
 
 2. **Discover packages and their spec layers**:
    ```bash

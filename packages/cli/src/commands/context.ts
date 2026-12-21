@@ -37,9 +37,9 @@ import {
 } from "../utils/contextdb-state.js";
 import {
   SUPPLY_KB,
-  isSupplyTask,
   requireSupplyPolicy,
   supplyBundle,
+  supplyScope,
 } from "../utils/supply-policy.js";
 
 const execFileAsync = promisify(execFile);
@@ -202,7 +202,8 @@ export async function syncContext(
   const taskDir = resolveTaskDir(cwd, options.task);
   const taskJsonPath = path.join(taskDir, FILE_NAMES.TASK_JSON);
   const taskId = readTaskId(taskJsonPath);
-  const supply = isSupplyTask(cwd, taskDir);
+  const scope = supplyScope(cwd, taskDir);
+  const supply = scope.backend || scope.frontend;
   if (options.ensure && !supply)
     return { task: taskDir, status: "not_applicable" };
   const statePaths = initializeTaskContextState(taskDir, taskId);
@@ -227,7 +228,7 @@ export async function syncContext(
         options.policy,
         options.policyDoc ?? options.policy_doc,
       );
-  if (supply) manifest.policy = supplyBundle(manifest.documents);
+  if (supply) manifest.policy = supplyBundle(manifest.documents, scope);
   const policy = manifest.policy
     ? validatePolicyBundleForUse(policyBundleSchema.parse(manifest.policy))
     : null;

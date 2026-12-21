@@ -17,6 +17,16 @@ import { loadEvidenceFile } from "../../src/utils/evidence.js";
 
 const task = ".bscf/tasks/stores";
 const repo = "supply_mall_server";
+const frontendRepo = "baisui-supply-ams";
+const frontendDocuments = [
+  "df7bd22d-1734-46c6-aefe-8ac9fcd42f6f",
+  "52e29546-f580-4a8b-be20-983ec48c486c",
+  "18038c20-a7bc-4187-848b-a36a18590d56",
+  "d4a57bbc-0967-4cd4-8f99-1ee1550e6a12",
+  "33d14126-a9f5-4a2e-a91a-2cd37e0d1caf",
+  "5b1b5abd-f935-4666-9162-dddaea29fa5e",
+  "f86a17e4-9600-45b1-b2f2-83cdc0ba093c",
+];
 const catalogBase = ".bscf/cache/contextdb/";
 function catalogPath(file: string): string {
   return file
@@ -94,6 +104,105 @@ if (args[1] === "documents-list") {
     process.chdir(originalCwd);
     fs.rmSync(root, { recursive: true, force: true });
   });
+
+  it("uses frontend specs as required rules and preserves backend-only and mixed scopes", async () => {
+    const taskJson = path.join(task, "task.json");
+    const select = (...repositories: string[]): void => {
+      fs.writeFileSync(
+        taskJson,
+        JSON.stringify({
+          id: "stores",
+          repositories: repositories.map((repoPath) => ({
+            id: repoPath,
+            path: repoPath,
+          })),
+        }),
+      );
+    };
+    select(frontendRepo);
+    await expect(runCheck(check)).rejects.toThrow(/supply-frontend/);
+    await expect(syncContext({ task })).rejects.toThrow(
+      /required supply frontend document/,
+    );
+    const docs = {
+      comments: header,
+      ...Object.fromEntries(
+        frontendDocuments.map((id) => [id, "# 前端规范\n核对实际行为。"]),
+      ),
+    };
+    fs.writeFileSync("docs.json", JSON.stringify(docs));
+    fs.mkdirSync(frontendRepo);
+    execFileSync("git", ["init", "-q", frontendRepo]);
+    execFileSync("git", [
+      "-C",
+      frontendRepo,
+      "-c",
+      "user.name=Fixture",
+      "-c",
+      "user.email=test@example.com",
+      "commit",
+      "--allow-empty",
+      "-qm",
+      "fixture",
+    ]);
+    fs.writeFileSync(
+      path.join(task, "prd.md"),
+      "## Acceptance Criteria\n- AC01 Portal behavior\n",
+    );
+    fs.writeFileSync(
+      "acceptance.json",
+      JSON.stringify({
+        items: [{ id: "AC01", status: "passed", evidence: "checked" }],
+      }),
+    );
+    const frontend = await syncContext({ task, ensure: true });
+    const rules = [
+      "frontend-layout",
+      "frontend-components",
+      "frontend-hooks",
+      "frontend-state",
+      "frontend-type-safety",
+      "frontend-code-quality",
+    ];
+    expect(frontend.rules).toEqual(rules);
+    const { binding } = await runCheck(check);
+    expect(runEvaluate({ task }).blocking_rules).toEqual(rules);
+    expect(() =>
+      recordReview({ task, status: "passed", scope: "full" }),
+    ).toThrow(/frontend-layout/);
+    const aiResult = "frontend-review.json";
+    const results = Object.fromEntries(
+      rules.map((id) => [
+        id,
+        { status: "passed", reason: "Reviewed the bound spec" },
+      ]),
+    );
+    fs.writeFileSync(
+      aiResult,
+      JSON.stringify({
+        binding,
+        results: { ...results, "frontend-hooks": { status: "skipped" } },
+      }),
+    );
+    expect(runEvaluate({ task, aiResult }).blocking_rules).toEqual([
+      "frontend-hooks",
+    ]);
+    fs.writeFileSync(aiResult, JSON.stringify({ binding, results }));
+    expect(runEvaluate({ task, aiResult }).status).toBe("passed");
+    recordReview({ task, status: "passed", scope: "full" });
+    expect(runVerify({ task, acceptance: "acceptance.json" }).status).toBe(
+      "passed",
+    );
+
+    select(repo, frontendRepo);
+    const mixed = await syncContext({ task, ensure: true });
+    expect(mixed.rules).toEqual(["backend-comments", ...rules]);
+    expect(mixed.policy_digest).not.toBe(frontend.policy_digest);
+    select(repo);
+    expect((await syncContext({ task, ensure: true })).rules).toEqual([
+      "backend-comments",
+    ]);
+  }, 30_000);
 
   it("binds Markdown, reuses offline pins and only downloads changed or corrupt documents", async () => {
     const first = await syncContext({ task, ensure: true });

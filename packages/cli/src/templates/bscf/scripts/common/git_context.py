@@ -90,7 +90,7 @@ def main() -> None:
             root = get_repo_root()
             task = get_current_task(root)
             if task and not ensure_supply_policy(root, root / task):
-                parser.exit(2, "Cannot load supply-backend policy for the active task.\n")
+                parser.exit(2, "Cannot load supply policy for the active task.\n")
         content = get_step(args.step) if args.step else get_phase_index()
         if not content.strip():
             if args.step:
