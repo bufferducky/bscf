@@ -199,15 +199,17 @@ describe("P3 check, review, and verify chain", () => {
     expect(runEvaluate({ task }).status).toBe("blocked");
     expect(runVerify({ task, acceptance }).status).toBe("blocked");
 
-    const aiResult = path.join(root, "ai-result.json");
+    const aiResult = path.join(os.tmpdir(), `bscf-ai-result-${Date.now()}.json`);
     fs.writeFileSync(aiResult, JSON.stringify({ "backend-comments": { status: "passed" } }));
-    await runCheck({
-      task,
-      command: [JSON.stringify([process.execPath, "-e", "process.exit(0)"])],
-    });
-    expect(recordReview({ task, status: "passed", scope: "full" }).status).toBe("passed");
-    expect(runEvaluate({ task, ai_result: aiResult }).status).toBe("passed");
-    expect(runVerify({ task, acceptance }).status).toBe("passed");
+    const verifiedAfterPolicy = (() => {
+      try {
+        expect(runEvaluate({ task, aiResult }).status).toBe("passed");
+        return runVerify({ task, acceptance });
+      } finally {
+        fs.rmSync(aiResult, { force: true });
+      }
+    })();
+    expect(verifiedAfterPolicy.status).toBe("passed");
   });
 });
 

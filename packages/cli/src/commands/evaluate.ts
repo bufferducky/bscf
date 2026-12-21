@@ -21,7 +21,9 @@ export interface EvaluateCommandOptions {
   task?: string;
   policy?: string;
   ai_result?: string;
+  aiResult?: string;
   plugin_registry?: string;
+  pluginRegistry?: string;
   json?: boolean;
 }
 
@@ -70,15 +72,19 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
   const evidence = loadEvidenceFile(taskDir);
   const state = loadFlowState(evidencePaths(taskDir).flowState);
   const policy = loadPolicy(root, state, options.policy);
-  const aiResults = options.ai_result
-    ? loadEvaluationResults(root, options.ai_result)
+  // Commander exposes dashed options in camelCase. Keep the snake_case
+  // property for direct callers and previously published integrations.
+  const aiResultPath = options.ai_result ?? options.aiResult;
+  const pluginRegistryPath = options.plugin_registry ?? options.pluginRegistry;
+  const aiResults = aiResultPath
+    ? loadEvaluationResults(root, aiResultPath)
     : undefined;
   const builtinResults = Object.fromEntries(
     policy.rules
       .filter((rule) => rule.verifier === "builtin" || isBuiltinRule(rule.id))
       .map((rule) => [rule.id, runBuiltinEvaluation(root, rule.id)]),
   );
-  const trustedPlugins = loadTrustedPlugins(root, options.plugin_registry);
+  const trustedPlugins = loadTrustedPlugins(root, pluginRegistryPath);
   const summary = evaluatePolicy({
     policy,
     check_status: evidence.status,

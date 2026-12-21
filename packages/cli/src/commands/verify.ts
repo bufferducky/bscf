@@ -1,6 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
-import { writeJsonAtomic } from "@baisui/bscf-core/contextdb";
+import {
+  evidenceStatusForChecks,
+  writeJsonAtomic,
+} from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
 import { resolveTaskDir } from "./context.js";
 import {
@@ -75,7 +78,11 @@ export function runVerify(options: VerifyCommandOptions): {
   const inputDigest = evidenceInputDigest(input);
   if (evidence.input_digest !== inputDigest)
     errors.push("check evidence is stale, run bscf check again");
-  if (evidence.status !== "passed") errors.push("check chain did not pass");
+  // A previous failed verification can mark the aggregate evidence blocked.
+  // Reuse the durable check results after a fresh policy evaluation instead of
+  // requiring a duplicate check when every test and plugin still passed.
+  const checkStatus = evidenceStatusForChecks(evidence.tests, evidence.plugins);
+  if (checkStatus !== "passed") errors.push("check chain did not pass");
   if (evidence.tests.some((test) => test.status !== "passed"))
     errors.push("a check is not passed");
   if (evidence.plugins.some((plugin) => plugin.status !== "passed"))
