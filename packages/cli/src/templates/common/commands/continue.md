@@ -14,8 +14,9 @@ Confirms: current task, git state, recent commits.
 
 When resuming implementation in `supply_mall_server` or `supply_merchant_server`, run
 `bscf context sync --ensure --task "<task-path>" --json` before editing or reusing evidence.
-Read the bound policy documents from the cache paths in the task's latest
-`contextdb.sync` receipt. If synchronization fails, resolve the reported error before implementation.
+Read the bound policy documents from the current `entries[].file` paths in
+`bscf context check --task "<task-path>" --json`. Match their digests to the
+latest `contextdb.sync` receipt. If synchronization fails, resolve the reported error before implementation.
 
 ## Step 2: Load the Phase Index
 

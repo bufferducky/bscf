@@ -1,8 +1,9 @@
 Read the relevant development guidelines before starting your task.
 
 For supply backend work, run `bscf context sync --ensure --task "<task-path>" --json`
-before implementation or resume. Stop on failure. Read the relevant pinned gyl-specs
-text from the `cache_file` paths in the latest `contextdb.sync` receipt.
+before implementation or resume. Stop on failure. Run `bscf context check --task "<task-path>" --json` and read the relevant pinned
+gyl-specs documents from the current `entries[].file` paths. Match their
+digests to the latest `contextdb.sync` receipt.
 
 Execute these steps:
 

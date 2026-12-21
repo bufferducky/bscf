@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { digestJson } from "@baisui/bscf-core/contextdb";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   applyCacheSync,
@@ -9,6 +10,7 @@ import {
   getCacheStatus,
   gcContextDbCache,
   getContextDbCacheFile,
+  loadCacheIndex,
   readCachedDocument,
   writeCacheIndex,
 } from "../../src/utils/contextdb-cache.js";
@@ -121,6 +123,57 @@ describe("ContextDB cache", () => {
     });
     expect(warn).toHaveBeenCalledWith(expect.stringContaining("目录.md"));
     expect(getCacheStatus(root, pins).status).toBe("current");
+  });
+
+  it("stores Markdown once and reconstructs exact Unicode chunks and metadata", () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-cache-markdown-"));
+    const value = {
+      kb_id: "gyl-specs",
+      doc_id: "doc-1",
+      metadata: { kind: "policy" },
+      content_hash: "a".repeat(64),
+      chunks: [
+        {
+          chunk_index: 0,
+          content: "# 供应链 🌐\r\n\r\n- 原始行尾\r\n",
+          toc_path: ["供应链"],
+        },
+        { chunk_index: 1, text: "  ## 字段约束\n\n保存坐标。 " },
+      ],
+    };
+    const doc = cacheDocument(root, {
+      kb_id: "gyl-specs",
+      doc_id: "doc-1",
+      name: "供应链规范.md",
+      value,
+    });
+    const pins = createInitialPins();
+    applyCacheSync(root, pins, [doc], {
+      current_snapshot_id: null,
+      content_hash: null,
+    });
+    const dir = path.join(root, ".bscf/cache/contextdb");
+    const body = path.join(root, doc.file);
+    expect(doc.file).toBe(
+      `.bscf/cache/contextdb/gyl-specs/供应链规范--${doc.digest.slice(0, 12)}.md`,
+    );
+    expect(fs.readdirSync(path.dirname(body))).toEqual([path.basename(body)]);
+    const markdown = value.chunks[0].content + "\n\n" + value.chunks[1].text;
+    expect(fs.readFileSync(body, "utf8")).toBe(markdown);
+    const index = fs.readFileSync(path.join(dir, "index.json"), "utf8");
+    expect(index).not.toContain("保存坐标");
+    const indexed = loadCacheIndex(root).documents["gyl-specs/doc-1"];
+    expect(indexed.digest).toBe(digestJson(value));
+    expect(readCachedDocument(root, indexed)).toEqual(value);
+    expect(getCacheStatus(root, pins).status).toBe("current");
+    fs.writeFileSync(body, markdown.replace("原始行尾", "错误行尾"));
+    expect(getCacheStatus(root, pins).status).toBe("unknown");
+    fs.writeFileSync(body, markdown + "\nextra");
+    expect(getCacheStatus(root, pins).status).toBe("unknown");
+    fs.writeFileSync(body, markdown);
+    const deleted = gcContextDbCache(root);
+    expect(deleted.removed).toContain(doc.digest);
+    expect(fs.existsSync(body)).toBe(false);
   });
 
   it("reuses an existing legacy file for the same document version", () => {

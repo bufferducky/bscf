@@ -101,7 +101,7 @@ if (args[1] === "documents-list") {
     const catalog = ".bscf/cache/contextdb/目录.md";
     const initialEntry = loadCacheIndex(root).documents["gyl-specs/comments"];
     expect(initialEntry.file).toBe(
-      `${catalogBase}gyl-specs/供应链后端注释规范--${initialEntry.digest.slice(0, 12)}.json`,
+      `${catalogBase}gyl-specs/供应链后端注释规范--${initialEntry.digest.slice(0, 12)}.md`,
     );
     expect(fs.readFileSync(catalog, "utf8")).toContain(
       `[供应链后端注释规范.md](./${catalogPath(initialEntry.file)})`,
@@ -143,7 +143,7 @@ if (args[1] === "documents-list") {
     const updated = loadCacheIndex(root).documents["gyl-specs/comments"];
     expect(updated.digest).not.toBe(initialEntry.digest);
     expect(updated.file).toBe(
-      `${catalogBase}gyl-specs/供应链模型注释规范--${updated.digest.slice(0, 12)}.json`,
+      `${catalogBase}gyl-specs/供应链模型注释规范--${updated.digest.slice(0, 12)}.md`,
     );
     const catalogText = fs.readFileSync(catalog, "utf8");
     expect(catalogText).toContain(

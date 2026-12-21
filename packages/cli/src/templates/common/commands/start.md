@@ -38,7 +38,7 @@ From Step 1 you know the current task and status. Check the task directory:
 
 - **Active task status `planning` + no `prd.md`** → Phase 1.1. Load the `bscf-brainstorm` skill.
 - **Active task status `planning` + `prd.md` exists** → stay in Phase 1. Lightweight tasks can be PRD-only; complex tasks need `design.md` + `implement.md`. Load the relevant Phase 1 step detail before `task.py start`.
-- **Active task status `in_progress`** → Before editing, checking or resuming a supply backend task, run `bscf context sync --ensure --task "<task-path>" --json`. Stop on failure. Read the pinned gyl-specs text from each relevant `cache_file` in the latest `contextdb.sync` receipt. Load step 2.1 for implementation or 2.2 and `bscf-check` for review requests including “开发完成，帮我检查”. For handoff follow `bscf-continue` and require current CLI verification.
+- **Active task status `in_progress`** → Before editing, checking or resuming a supply backend task, run `bscf context sync --ensure --task "<task-path>" --json`. Stop on failure. Use `bscf context check --task "<task-path>" --json` to locate each pinned gyl-specs document from the current `entries[].file` paths. Match their digests to the latest `contextdb.sync` receipt. Load step 2.1 for implementation or 2.2 and `bscf-check` for review requests including “开发完成，帮我检查”. For handoff follow `bscf-continue` and require current CLI verification.
   ```bash
   # Use 2.2 for review, 2.1 for implementation.
   {{PYTHON_CMD}} ./.bscf/scripts/get_context.py --mode phase --step 2.2 --platform {{CLI_FLAG}}

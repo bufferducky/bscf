@@ -20,8 +20,9 @@ changes, and new files. Preserve other work and honor read-only requests.
 
 For supply backend work, including short requests such as “开发完成，帮我检查”,
 run `bscf context sync --ensure --task "<task-path>" --json`. Stop if it fails.
-Read the pinned gyl-specs text from relevant `cache_file` entries in the latest
-`contextdb.sync` receipt in `knowledge-receipts.json` before reviewing the diff.
+Run `bscf context check --task "<task-path>" --json` and read the relevant
+pinned gyl-specs documents from the current `entries[].file` paths before
+reviewing the diff. Match their digests to the latest `contextdb.sync` receipt.
 
 Read the current task artifacts in order:
 

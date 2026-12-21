@@ -252,7 +252,7 @@ Tools: `bscf-implement` / `bscf-research` are sub-agent types only (Task/Agent t
 Flow: `bscf-implement` -> `bscf-check` -> `bscf-update-spec` -> commit (Phase 3.4) -> `/bscf:finish-work`.
 Main-session default: dispatch implement/check sub-agents. Sub-agent self-exemption: if already running as `bscf-implement`, do NOT spawn another `bscf-implement` or `bscf-check`; if already running as `bscf-check`, do NOT spawn another `bscf-check` or `bscf-implement`. Dispatch is main session only.
 Dispatch prompt starts with `Active task: <task path from task.py current>`. Read context: jsonl entries -> `prd.md` -> `design.md if present` -> `implement.md if present`.
-For supply backend work, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned gyl-specs text from the latest `contextdb.sync` receipt cache files. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
+For supply backend work, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned gyl-specs text using the current `entries[].file` paths from `bscf context check --task <task-dir> --json`. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
 Record and verify final review evidence before Phase 3.4 manual commit handoff.
 [/workflow-state:in_progress]
 
@@ -265,7 +265,7 @@ Record and verify final review evidence before Phase 3.4 manual commit handoff.
 Flow: `bscf-before-dev` -> edit -> `bscf-check` -> validation -> `bscf-update-spec` -> commit (Phase 3.4) -> `/bscf:finish-work`.
 Do not dispatch implement/check sub-agents in inline mode.
 Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, plus relevant spec/research loaded by skills.
-For supply backend work, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned gyl-specs text from the latest `contextdb.sync` receipt cache files. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
+For supply backend work, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned gyl-specs text using the current `entries[].file` paths from `bscf context check --task <task-dir> --json`. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
 Record and verify final review evidence before Phase 3.4 manual commit handoff.
 [/workflow-state:in_progress-inline]
 
@@ -502,7 +502,8 @@ Goal: turn reviewed planning artifacts into code that passes quality checks.
 #### 2.1 Implement `[required · repeatable]`
 
 For supply backend implementation or resume, run `bscf context sync --ensure --task <task-dir> --json`.
-Stop on failure. Read applicable pinned gyl-specs text via `cache_file` in the latest `contextdb.sync` receipt before edits.
+Stop on failure. Read applicable pinned gyl-specs documents from the current `entries[].file` paths in
+`bscf context check --task <task-dir> --json` before edits. Match their digests to the latest `contextdb.sync` receipt.
 
 [Claude Code, Cursor, OpenCode, codex-sub-agent, CodeBuddy, Droid, Pi, ZCode, Snow, Oh My Pi]
 
@@ -561,7 +562,8 @@ The platform prelude auto-handles the context load requirement:
 
 For supply backend tasks, follow the `bscf-check` skill even on a short review request.
 Run `bscf context sync --ensure --task <task-dir> --json` first. Stop on failure.
-Read the pinned policies from each relevant `cache_file` in the latest `contextdb.sync` receipt.
+Read the pinned policies from the current `entries[].file` paths in
+`bscf context check --task <task-dir> --json`. Match their digests to the latest `contextdb.sync` receipt.
 Use the current `bscf check --json` binding and `{"binding": ..., "results": {...}}`. Submit a judgment for
 every rule via `bscf evaluate --ai-result`, including built-in scans. Trace request
 fields through shared logging code. Report failures before recording review and verification.

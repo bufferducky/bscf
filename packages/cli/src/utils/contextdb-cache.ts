@@ -10,6 +10,11 @@ import {
 import { FILE_NAMES, PATHS } from "../constants/paths.js";
 import { writeFileAtomic } from "./atomic-write.js";
 import {
+  decodeMarkdownCache,
+  encodeMarkdownCache,
+  type MarkdownCacheLayout,
+} from "./contextdb-markdown-cache.js";
+import {
   loadKnowledgeReceiptsFile,
   loadPins,
   type ContextDbPin,
@@ -22,6 +27,7 @@ export interface ContextDbCacheDocument {
   name?: string;
   digest: string;
   file: string;
+  markdown?: MarkdownCacheLayout;
   required: boolean;
   updated_at: string;
 }
@@ -117,7 +123,7 @@ function renderCacheCatalog(
     for (const child of fs.readdirSync(path.join(directory, file.name), {
       withFileTypes: true,
     })) {
-      if (child.isFile() && /--[a-f0-9]{12,64}\.json$/u.test(child.name))
+      if (child.isFile() && /--[a-f0-9]{12,64}\.(?:json|md)$/u.test(child.name))
         available.add(`${file.name}/${child.name}`);
     }
   }
@@ -170,8 +176,12 @@ function renderCacheCatalog(
       "",
     );
     for (const file of older) {
-      const key = readCatalogCacheKey(path.join(directory, file));
       const historical = index.history?.[`${PATHS.CONTEXTDB_CACHE}/${file}`];
+      const key = historical
+        ? documentKey(historical)
+        : file.endsWith(".json")
+          ? readCatalogCacheKey(path.join(directory, file))
+          : undefined;
       const name = historical?.name ?? (key ? names.get(key) : undefined);
       const label = name
         ? `${escapeCatalogText(name)}（${(historical?.digest ?? file).slice(0, 12)}）`
@@ -240,14 +250,30 @@ export function cacheDocument(
   ].find(
     (document) => document?.digest === digest && documentKey(document) === key,
   );
+  const markdown =
+    previous && !previous.markdown ? null : encodeMarkdownCache(input.value);
+  if (previous?.markdown && !markdown)
+    throw new Error("Cannot encode indexed ContextDB Markdown cache");
   const file = previous
     ? storedCachePath(cwd, previous)
-    : chooseCachePath(cwd, kb_id, input.name ?? doc_id, key, digest);
-  writeKnowledgeCache(
-    file,
-    key,
-    input.value as Parameters<typeof writeKnowledgeCache>[2],
-  );
+    : chooseCachePath(
+        cwd,
+        kb_id,
+        input.name ?? doc_id,
+        key,
+        digest,
+        markdown ? "md" : "json",
+      );
+  if (markdown) {
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    writeFileAtomic(file, markdown.body);
+  } else {
+    writeKnowledgeCache(
+      file,
+      key,
+      input.value as Parameters<typeof writeKnowledgeCache>[2],
+    );
+  }
   const name = input.name ?? previous?.name;
   const document: ContextDbCacheDocument = {
     kb_id,
@@ -255,6 +281,7 @@ export function cacheDocument(
     ...(name ? { name } : {}),
     digest,
     file: path.relative(cwd, file).split(path.sep).join("/"),
+    ...(markdown ? { markdown: markdown.layout } : {}),
     required: input.required ?? false,
     updated_at: input.updated_at ?? new Date().toISOString(),
   };
@@ -290,9 +317,11 @@ function chooseCachePath(
   title: string,
   key: string,
   digest: string,
+  extension: "json" | "md",
 ): string {
   const legacy = getContextDbCacheFile(cwd, digest);
   if (
+    extension === "json" &&
     fs.lstatSync(legacy, { throwIfNoEntry: false })?.isFile() &&
     readCatalogCacheKey(legacy) === key
   )
@@ -313,11 +342,16 @@ function chooseCachePath(
     for (let size = 12; size <= 64; size += 4) {
       const file = path.join(
         directory,
-        `${stem}--${digest.slice(0, size)}.json`,
+        `${stem}--${digest.slice(0, size)}.${extension}`,
       );
       const existing = fs.lstatSync(file, { throwIfNoEntry: false });
       if (!existing) return file;
-      if (!existing.isFile() || readCatalogCacheKey(file) !== key) continue;
+      if (
+        extension === "md" ||
+        !existing.isFile() ||
+        readCatalogCacheKey(file) !== key
+      )
+        continue;
       try {
         const body = readKnowledgeCache(file, key);
         if (body !== null && digestJson(body) === digest) return file;
@@ -337,14 +371,16 @@ function storedCachePath(
   const file = path.resolve(cwd, document.file);
   const relative = path.relative(root, file);
   const segments = relative.split(path.sep);
-  const prefix = /--([a-f0-9]{12,64})\.json$/u.exec(path.basename(file))?.[1];
-  const isLegacy = relative === `${document.digest}.json`;
+  const suffix = /--([a-f0-9]{12,64})\.(json|md)$/u.exec(path.basename(file));
+  const extension = document.markdown ? "md" : "json";
+  const isLegacy =
+    extension === "json" && relative === `${document.digest}.json`;
   const isNamed =
     !path.isAbsolute(relative) &&
     segments.length === 2 &&
     segments[0] !== ".." &&
-    !!prefix &&
-    document.digest.startsWith(prefix);
+    suffix?.[2] === extension &&
+    document.digest.startsWith(suffix[1]);
   const parent = isNamed
     ? fs.lstatSync(path.dirname(file), { throwIfNoEntry: false })
     : undefined;
@@ -362,7 +398,19 @@ export function readCachedDocument(
   document: ContextDbCacheDocument,
 ): unknown | null {
   const file = storedCachePath(cwd, document);
-  const value = readKnowledgeCache(file, documentKey(document));
+  let value: unknown;
+  if (document.markdown) {
+    let body: Buffer;
+    try {
+      body = fs.readFileSync(file);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") return null;
+      throw error;
+    }
+    value = decodeMarkdownCache(body, document.markdown);
+  } else {
+    value = readKnowledgeCache(file, documentKey(document));
+  }
   if (value !== null && digestJson(value) !== document.digest)
     throw new Error("ContextDB cache value does not match the indexed digest");
   return value;
