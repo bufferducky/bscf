@@ -16,7 +16,7 @@ from typing import Any
 from common.io import read_json_checked, write_json
 from common.paths import get_repo_root
 from common.review_snapshot import file_hash, repository_root, snapshot
-from common.task_store import is_supply_task
+from common.task_store import has_context_binding
 from common.task_utils import resolve_task_dir
 
 
@@ -72,7 +72,7 @@ def evidence_digest(value: object) -> str:
 
 def cli_managed(root: Path, task: Path) -> bool:
     """The CLI owns its evidence. Python only owns captures and reports."""
-    if is_supply_task(root, task):
+    if has_context_binding(root):
         return True
     path = local_path(task / "evidence.json")
     if not path.is_file():

@@ -13,7 +13,7 @@ describe("ContextDB policy bundle", () => {
   it("accepts required and optional rules with an auditable exception", () => {
     const bundle = policyBundleSchema.parse({
       schema_version: 1,
-      bundle_id: "supply-backend",
+      bundle_id: "team-backend",
       digest,
       rules: [
         { id: "required-rule", enforcement: "required", digest },
@@ -92,7 +92,7 @@ describe("ContextDB policy bundle", () => {
       content: `---
 bscf:
   kind: policy
-  bundle_id: supply-backend
+  bundle_id: team-backend
   rules:
     - id: backend-comments
       enforcement: required
@@ -106,7 +106,7 @@ bscf:
 `,
     });
 
-    expect(bundle.bundle_id).toBe("supply-backend");
+    expect(bundle.bundle_id).toBe("team-backend");
     expect(bundle.rules).toEqual([
       expect.objectContaining({ id: "backend-comments", enforcement: "required" }),
       expect.objectContaining({ id: "local-style", enforcement: "optional" }),
@@ -122,13 +122,13 @@ bscf:
       metadata: {
         bscf: {
           kind: "policy",
-          bundle_id: "supply-backend",
+          bundle_id: "team-backend",
           rules: [{ id: "backend-comments", enforcement: "required" }],
         },
       },
     });
 
-    expect(bundle.bundle_id).toBe("supply-backend");
+    expect(bundle.bundle_id).toBe("team-backend");
     expect(bundle.rules[0]?.id).toBe("backend-comments");
   });
 
@@ -138,7 +138,7 @@ bscf:
       content: `---
 bscf:
   kind: policy
-  bundle_id: supply-backend
+  bundle_id: team-backend
   rules:
     - id: backend-authorization-contract
       enforcement: required
@@ -172,7 +172,7 @@ bscf:
       content: `---
 bscf:
   kind: policy
-  bundle_id: supply-backend
+  bundle_id: team-backend
   rules:
     - id: backend-comments
       enforcement: required
@@ -185,7 +185,7 @@ bscf:
       content: `---
 bscf:
   kind: policy
-  bundle_id: supply-backend
+  bundle_id: team-backend
   rules:
     - id: backend-layout
       enforcement: required
@@ -195,7 +195,7 @@ bscf:
     });
 
     const merged = mergePolicyBundles([first, second]);
-    expect(merged.bundle_id).toBe("supply-backend");
+    expect(merged.bundle_id).toBe("team-backend");
     expect(merged.rules.map((rule) => rule.id)).toEqual([
       "backend-comments",
       "backend-layout",
@@ -206,14 +206,14 @@ bscf:
   it("rejects duplicate rules and different bundle identities", () => {
     const first = policyBundleSchema.parse({
       schema_version: 1,
-      bundle_id: "supply-backend",
+      bundle_id: "team-backend",
       digest,
       rules: [{ id: "same", enforcement: "required", digest }],
       exceptions: [],
     });
     const duplicate = policyBundleSchema.parse({
       schema_version: 1,
-      bundle_id: "supply-backend",
+      bundle_id: "team-backend",
       digest: "b".repeat(64),
       rules: [{ id: "same", enforcement: "required", digest }],
       exceptions: [],

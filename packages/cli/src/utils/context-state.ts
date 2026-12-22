@@ -9,6 +9,7 @@ import {
   writeJsonAtomic,
   type EvidenceIndex,
   type ContextState,
+  type ContextPolicyBinding,
   type KnowledgeReceiptsDocument,
   type PolicyBundle,
 } from "@baisui/bscf-core/contextdb";
@@ -238,6 +239,7 @@ export function updateContextKnowledge(
 export function updateContextPolicy(
   filePath: string,
   bundle: PolicyBundle,
+  binding?: ContextPolicyBinding,
 ): ContextState {
   const current = loadContextState(filePath);
   if (!current)
@@ -250,6 +252,7 @@ export function updateContextPolicy(
       enforcement: Object.fromEntries(
         bundle.rules.map((rule) => [rule.id, rule.digest]),
       ),
+      ...(binding ? { binding } : {}),
       rules: Object.fromEntries(
         bundle.rules.map((rule) => [
           rule.id,

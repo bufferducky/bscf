@@ -35,12 +35,12 @@ import {
   writePins,
   type KnowledgeCachePinsDocument,
 } from "../utils/context-state.js";
+import { resolveContextBinding } from "../utils/context-binding.js";
 import {
-  SUPPLY_KB,
-  requireSupplyPolicy,
-  supplyBundle,
-  supplyScope,
-} from "../utils/supply-policy.js";
+  requireBoundPolicy,
+  selectPolicyBundle,
+  type PolicyDocument,
+} from "../utils/context-policy.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -77,6 +77,7 @@ interface SyncManifest {
   updated_at?: string;
   documents: SyncDocumentInput[];
   policy?: unknown;
+  coverage?: "full" | "selected";
 }
 
 export function registerContextCommand(program: Command): void {
@@ -127,7 +128,7 @@ export function registerContextCommand(program: Command): void {
     .description("Synchronize ContextDB documents into the project cache")
     .option(
       "--ensure",
-      "Reuse a complete supply task binding or sync it before work",
+      "Reuse a complete project policy binding or sync it before work",
     )
     .option("--task <dir>", "Task directory, relative to the project root")
     .option(
@@ -189,9 +190,13 @@ export function checkContext(options: ContextCommandOptions): ReturnType<
       status: "missing",
     };
   }
+  const status = getCacheStatus(process.cwd(), pins);
+  if (status.status === "current" && resolveContextBinding(process.cwd())) {
+    requireBoundPolicy(process.cwd(), taskDir);
+  }
   return {
     task: path.relative(process.cwd(), taskDir).split(path.sep).join("/"),
-    ...getCacheStatus(process.cwd(), pins),
+    ...status,
   };
 }
 
@@ -202,14 +207,14 @@ export async function syncContext(
   const taskDir = resolveTaskDir(cwd, options.task);
   const taskJsonPath = path.join(taskDir, FILE_NAMES.TASK_JSON);
   const taskId = readTaskId(taskJsonPath);
-  const scope = supplyScope(cwd, taskDir);
-  const supply = scope.backend || scope.frontend;
-  if (options.ensure && !supply)
+  const binding = resolveContextBinding(cwd);
+  if (options.ensure && !binding)
     return { task: taskDir, status: "not_applicable" };
   const statePaths = initializeTaskContextState(taskDir, taskId);
   if (options.ensure) {
     try {
-      const current = requireSupplyPolicy(cwd, taskDir);
+      const current = requireBoundPolicy(cwd, taskDir);
+      if (!current) return { task: taskDir, status: "not_applicable" };
       return {
         task: taskDir,
         status: "current",
@@ -220,18 +225,43 @@ export async function syncContext(
       // 首次绑定、旧任务缺少规则或本地缓存损坏，都从同一知识库补齐。
     }
   }
-  const manifest = supply
-    ? await readRemoteManifest(SUPPLY_KB)
-    : await loadSyncManifest(
-        cwd,
-        options.manifest,
-        options.policy,
-        options.policyDoc ?? options.policy_doc,
-      );
-  if (supply) manifest.policy = supplyBundle(manifest.documents, scope);
-  const policy = manifest.policy
+  const manifest =
+    binding && !options.manifest && !process.env.BSCF_CONTEXTDB_MANIFEST
+      ? await readRemoteManifest(binding.knowledge_base)
+      : await loadSyncManifest(
+          cwd,
+          options.manifest,
+          options.policy,
+          options.policyDoc ?? options.policy_doc,
+        );
+  const parsedManifestPolicy = manifest.policy
     ? validatePolicyBundleForUse(policyBundleSchema.parse(manifest.policy))
     : null;
+  const policy =
+    parsedManifestPolicy ??
+    (binding
+      ? selectPolicyBundle(
+          manifest.documents.map((document) => ({
+            doc_id: document.doc_id,
+            value: document.value,
+          })) satisfies PolicyDocument[],
+          binding.policy_bundle,
+        )
+      : null);
+  if (
+    binding?.policy_bundle &&
+    policy &&
+    policy.bundle_id !== binding.policy_bundle
+  ) {
+    throw new Error(
+      `ContextDB policy bundle '${policy.bundle_id}' does not match configured '${binding.policy_bundle}'`,
+    );
+  }
+  if (binding && !policy) {
+    throw new Error(
+      `No ContextDB Policy bundle found in knowledge base '${binding.knowledge_base}'`,
+    );
+  }
   const documents: ContextDbCacheDocument[] = [];
   for (const input of manifest.documents) {
     const cached = input.cached ?? cacheDocument(cwd, input);
@@ -243,9 +273,11 @@ export async function syncContext(
       schema_version: 1 as const,
       pins: {},
     } satisfies KnowledgeCachePinsDocument);
-  if (supply) {
+  if (binding) {
     pins.pins = Object.fromEntries(
-      Object.entries(pins.pins).filter(([, pin]) => pin.kb_id !== SUPPLY_KB),
+      Object.entries(pins.pins).filter(
+        ([, pin]) => pin.kb_id !== binding.knowledge_base,
+      ),
     );
   }
   applyCacheSync(cwd, pins, documents, {
@@ -254,7 +286,18 @@ export async function syncContext(
     updated_at: manifest.updated_at,
   });
   writePins(statePaths.pins, pins);
-  if (policy) updateContextPolicy(statePaths.contextState, policy);
+  if (policy) {
+    updateContextPolicy(
+      statePaths.contextState,
+      policy,
+      binding
+        ? {
+            knowledge_base: binding.knowledge_base,
+            policy_bundle: policy.bundle_id,
+          }
+        : undefined,
+    );
+  }
 
   const sourceDocuments: ContextDbDocumentSource[] = documents.map(
     (document, index) => ({
@@ -279,6 +322,7 @@ export async function syncContext(
     on_error: "block" as const,
     rule_id: "contextdb.sync",
     sources: sourceDocuments,
+    coverage: manifest.coverage ?? "selected",
   };
   const nextReceipts = appendKnowledgeReceipt(statePaths.receipts, receipt);
   updateContextKnowledge(
@@ -545,7 +589,23 @@ async function readRemoteManifest(kb: string): Promise<SyncManifest> {
       }),
     });
   }
-  return { documents, updated_at: new Date().toISOString() };
+  return {
+    documents,
+    snapshot_id:
+      stringValue(
+        list && typeof list === "object" && "snapshot_id" in list
+          ? list.snapshot_id
+          : null,
+      ) ?? null,
+    content_hash:
+      stringValue(
+        list && typeof list === "object" && "content_hash" in list
+          ? list.content_hash
+          : null,
+      ) ?? null,
+    updated_at: new Date().toISOString(),
+    coverage: "full",
+  };
 }
 
 function remoteDocumentInput(
@@ -848,6 +908,10 @@ function parseManifest(input: unknown): SyncManifest {
     updated_at: stringValue(value.updated_at),
     documents,
     policy: value.policy,
+    coverage:
+      value.coverage === "full" || value.coverage === "selected"
+        ? value.coverage
+        : "selected",
   };
 }
 

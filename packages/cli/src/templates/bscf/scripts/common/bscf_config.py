@@ -18,6 +18,7 @@ and skipped rather than parsed into a plausible-looking wrong value.
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from typing import Optional
@@ -237,3 +238,29 @@ def read_bscf_config(repo_root: Optional[Path] = None) -> dict:
     except Exception:
         return {}
     return parsed if isinstance(parsed, dict) else {}
+
+
+def get_contextdb_binding(repo_root: Optional[Path] = None) -> dict[str, str] | None:
+    """Read the project-wide ContextDB binding from config.yaml."""
+    config = read_bscf_config(repo_root)
+    raw = config.get("contextdb")
+    if raw is None:
+        knowledge_base = os.environ.get("BSCF_CONTEXTDB_KB", "").strip()
+        if "," in knowledge_base:
+            raise ValueError("ContextDB binding requires one knowledge base")
+        policy_bundle = os.environ.get("BSCF_CONTEXTDB_POLICY_BUNDLE", "").strip()
+        return (
+            {"knowledge_base": knowledge_base, **({"policy_bundle": policy_bundle} if policy_bundle else {})}
+            if knowledge_base
+            else None
+        )
+    if not isinstance(raw, dict):
+        raise ValueError("config.yaml contextdb must be a mapping")
+    knowledge_base = str(raw.get("knowledge_base", "")).strip()
+    policy_bundle = str(raw.get("policy_bundle", "")).strip()
+    if not knowledge_base:
+        raise ValueError("config.yaml contextdb.knowledge_base is required")
+    return {
+        "knowledge_base": knowledge_base,
+        **({"policy_bundle": policy_bundle} if policy_bundle else {}),
+    }

@@ -141,7 +141,7 @@ describe("context command", () => {
         documents: [],
         policy: {
           schema_version: 1,
-          bundle_id: "supply-backend",
+          bundle_id: "team-backend",
           digest: "b".repeat(64),
           rules: [{ id: "comments", enforcement: "required", digest: "c".repeat(64) }],
           exceptions: [],

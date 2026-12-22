@@ -33,6 +33,7 @@ from .config import (
     resolve_package,
     validate_package,
 )
+from .bscf_config import get_contextdb_binding
 from .git import (
     INDEX_LOCK_RETRY_ATTEMPTS,
     branch_exists_locally,
@@ -102,29 +103,18 @@ BLANK_CHARS = (
 )
 
 
-def is_supply_task(repo_root: Path, task_dir: Path) -> bool:
-    """Match the CLI's precedence for explicit scope and workspace fallback."""
-    names = {"supply_mall_server", "supply_merchant_server", "baisui-supply-ams"}
-
-    def supply_name(name: object) -> bool:
-        return isinstance(name, str) and (
-            name in names or name.startswith("baisui-supply-ams-")
-        )
-
-    if supply_name(repo_root.name):
+def has_context_binding(repo_root: Path) -> bool:
+    """Return whether the project declares a ContextDB policy source."""
+    try:
+        return get_contextdb_binding(repo_root) is not None
+    except ValueError as error:
+        print(f"Invalid ContextDB configuration: {error}", file=sys.stderr)
         return True
-    task, _ = read_json_checked(task_dir / FILE_TASK_JSON)
-    repositories = (task or {}).get("repositories")
-    if isinstance(repositories, list) and repositories:
-        return any(isinstance(repo, dict) and (
-            supply_name(repo.get("id")) or supply_name(Path(str(repo.get("path")).replace("\\", "/")).name)
-        ) for repo in repositories)
-    return any((repo_root / name / ".git").exists() for name in names)
 
 
-def ensure_supply_policy(repo_root: Path, task_dir: Path) -> bool:
-    """Bind the same policy before start, resume and review."""
-    if not is_supply_task(repo_root, task_dir):
+def ensure_context_policy(repo_root: Path, task_dir: Path) -> bool:
+    """Bind the project policy before start, resume and review."""
+    if not has_context_binding(repo_root):
         return True
     try:
         result = subprocess.run(
@@ -133,7 +123,7 @@ def ensure_supply_policy(repo_root: Path, task_dir: Path) -> bool:
         )
         return result.returncode == 0
     except OSError as error:
-        print(f"Cannot load supply policy: {error}", file=sys.stderr)
+        print(f"Cannot load ContextDB policy: {error}", file=sys.stderr)
         return False
 
 
@@ -852,8 +842,8 @@ def cmd_create(args: argparse.Namespace) -> int:
     # Output relative path for script chaining
     print(f"{DIR_WORKFLOW}/{DIR_TASKS}/{dir_name}")
 
-    if not ensure_supply_policy(repo_root, task_dir):
-        print("Supply policy unavailable. task.py start will retry before implementation.", file=sys.stderr)
+    if not ensure_context_policy(repo_root, task_dir):
+        print("ContextDB policy unavailable. task.py start will retry after the project binding is restored.", file=sys.stderr)
     run_task_hooks("after_create", task_json_path, repo_root)
     return 0
 

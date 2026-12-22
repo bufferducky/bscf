@@ -22,6 +22,7 @@ export type {
   EvaluationSummaryStatus,
   EvaluationVerifier,
   ContextPolicyState,
+  ContextPolicyBinding,
   ContextPolicyRule,
   ContextState,
   KnowledgeReceiptsDocument,

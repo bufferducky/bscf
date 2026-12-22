@@ -5,10 +5,8 @@ import {
   writeJsonAtomic,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
-import {
-  isSupplyTask,
-  requireSupplyEvaluation,
-} from "../utils/supply-policy.js";
+import { requirePolicyEvaluation } from "../utils/context-policy.js";
+import { resolveContextBinding } from "../utils/context-binding.js";
 import { resolveTaskDir } from "./context.js";
 import {
   buildEvidenceInput,
@@ -139,9 +137,9 @@ function validatePolicyEvaluations(
 ): void {
   const state = loadContextState(evidencePaths(taskDir).contextState);
   const rules = state?.policy.rules;
-  if (isSupplyTask(process.cwd(), taskDir)) {
+  if (resolveContextBinding(process.cwd())) {
     try {
-      requireSupplyEvaluation(process.cwd(), taskDir, evidence);
+      requirePolicyEvaluation(process.cwd(), taskDir, evidence);
     } catch (error) {
       errors.push(error instanceof Error ? error.message : String(error));
     }
@@ -220,7 +218,7 @@ function acceptanceBaseline(taskDir: string, errors: string[]): Set<string> {
   if (declared === undefined) {
     if (new Set(prd).size !== prd.length)
       errors.push("duplicate acceptance ID in PRD");
-    if (!prd.length && isSupplyTask(process.cwd(), taskDir))
+    if (!prd.length && resolveContextBinding(process.cwd()))
       errors.push(
         "missing approved acceptance IDs in prd.md or task.json.acceptance_ids",
       );

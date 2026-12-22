@@ -119,14 +119,18 @@ describe("task review evidence", () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it("preserves CLI evidence and delegates supply verification even after a Python pass", () => {
+  it("preserves CLI evidence and delegates ContextDB verification even after a Python pass", () => {
     const metadata = path.join(project, task, "task.json");
     fs.writeFileSync(
       metadata,
       JSON.stringify({
-        id: "supply",
-        repositories: [{ id: "supply_mall_server", path: "." }],
+        id: "bound-project",
+        repositories: [{ id: "backend", path: "." }],
       }),
+    );
+    fs.writeFileSync(
+      path.join(project, ".bscf", "config.yaml"),
+      "contextdb:\n  knowledge_base: team-specs\n",
     );
     const file = path.join(project, task, "evidence.json");
     const evidence = JSON.stringify({

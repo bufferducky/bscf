@@ -29,14 +29,14 @@ Discover packages + spec layers, then read each relevant index file.
 {{PYTHON_CMD}} ./.bscf/scripts/get_context.py --mode packages
 ```
 
-Use these local indexes for projects that use local specs. For supply-chain frontend and backend tasks, use the bound `gyl-specs` index and skip the local spec reads.
+Use these local indexes for projects that use local specs. For tasks with a ContextDB binding, use the bound ContextDB index and skip the local spec reads.
 
 ## Step 4: Decide next action
 From Step 1 you know the current task and status. Check the task directory:
 
 - **Active task status `planning` + no `prd.md`** → Phase 1.1. Load the `bscf-brainstorm` skill.
 - **Active task status `planning` + `prd.md` exists** → stay in Phase 1. Lightweight tasks can be PRD-only; complex tasks need `design.md` + `implement.md`. Load the relevant Phase 1 step detail before `task.py start`.
-- **Active task status `in_progress`** → Before editing, checking or resuming a supply-chain frontend or backend task, run `bscf context sync --ensure --task "<task-path>" --json`. Stop on failure. Use `bscf context check --task "<task-path>" --json` to locate each pinned gyl-specs document from the current `entries[].file` paths. Match their digests to the latest `contextdb.sync` receipt. Load step 2.1 for implementation or 2.2 and `bscf-check` for review requests including “开发完成，帮我检查”. For handoff follow `bscf-continue` and require current CLI verification.
+- **Active task status `in_progress`** → Before editing, checking or resuming a ContextDB-bound task, run `bscf context sync --ensure --task "<task-path>" --json`. Stop on failure. Use `bscf context check --task "<task-path>" --json` to locate each pinned ContextDB document from the current `entries[].file` paths. Match their digests to the latest `contextdb.sync` receipt. Load step 2.1 for implementation or 2.2 and `bscf-check` for review requests including “开发完成，帮我检查”. For handoff follow `bscf-continue` and require current CLI verification.
   ```bash
   # Use 2.2 for review, 2.1 for implementation.
   {{PYTHON_CMD}} ./.bscf/scripts/get_context.py --mode phase --step 2.2 --platform {{CLI_FLAG}}

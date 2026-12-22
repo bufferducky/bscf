@@ -12,11 +12,8 @@ import {
   type EvidenceWarning,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
-import {
-  isSupplyTask,
-  requireSupplyPolicy,
-  supplyBinding,
-} from "../utils/supply-policy.js";
+import { policyBinding, requireBoundPolicy } from "../utils/context-policy.js";
+import { resolveContextBinding } from "../utils/context-binding.js";
 import {
   initializeTaskContextState,
   ensureTaskRepositories,
@@ -87,7 +84,7 @@ export function registerCheckCommand(program: Command): void {
 export interface CheckResult {
   task: string;
   run: string;
-  binding?: ReturnType<typeof supplyBinding>;
+  binding?: ReturnType<typeof policyBinding>;
   status: "pending" | "passed" | "blocked";
   tests: EvidenceTest[];
   plugins: EvidencePlugin[];
@@ -99,8 +96,8 @@ export async function runCheck(
 ): Promise<CheckResult> {
   const root = process.cwd();
   const taskDir = resolveTaskDir(root, options.task);
-  const supply = isSupplyTask(root, taskDir);
-  if (supply) requireSupplyPolicy(root, taskDir);
+  const contextBinding = resolveContextBinding(root);
+  if (contextBinding) requireBoundPolicy(root, taskDir);
   const metadata = readTaskJson(taskDir);
   const taskId =
     typeof metadata.id === "string" ? metadata.id : path.basename(taskDir);
@@ -188,7 +185,9 @@ export async function runCheck(
     verification: null,
     gate: null,
   };
-  const binding = supply ? supplyBinding(evidence) : undefined;
+  const binding = contextBinding
+    ? policyBinding(evidence, state?.policy.binding)
+    : undefined;
   updateContextPhase(paths.contextState, {
     phase: metadata.status === "in_progress" ? "implementation" : undefined,
   });

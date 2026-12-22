@@ -5,7 +5,7 @@ description: "Bootstrap project-specific BSCF coding specs with a platform-neutr
 
 # BSCF Spec Bootstrap
 
-For supply-chain frontend and backend tasks, bind the published `gyl-specs`
+For tasks with a ContextDB binding, bind the published the bound ContextDB
 guidelines with `bscf context sync --ensure` and keep the local spec directory
 for workflow pointers. Apply the remaining steps only to projects using local specs.
 

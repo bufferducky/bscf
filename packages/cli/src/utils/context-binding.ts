@@ -1,0 +1,91 @@
+import fs from "node:fs";
+import path from "node:path";
+
+export interface ContextBinding {
+  knowledge_base: string;
+  policy_bundle?: string;
+}
+
+/**
+ * Resolve the project-wide ContextDB source. Tasks inherit this binding and do
+ * not carry an independent policy configuration.
+ */
+export function resolveContextBinding(root: string): ContextBinding | null {
+  const configured = readProjectContextBinding(root);
+  const knowledgeBase =
+    configured?.knowledge_base ?? readSingleKnowledgeBaseFromEnv();
+  if (!knowledgeBase) return null;
+  const policyBundle =
+    configured?.policy_bundle ??
+    normalizeOptional(process.env.BSCF_CONTEXTDB_POLICY_BUNDLE);
+  return {
+    knowledge_base: knowledgeBase,
+    ...(policyBundle ? { policy_bundle: policyBundle } : {}),
+  };
+}
+
+export function readProjectContextBinding(root: string): ContextBinding | null {
+  const file = path.join(root, ".bscf", "config.yaml");
+  if (!fs.existsSync(file)) return null;
+  const text = fs.readFileSync(file, "utf8");
+  let inContextDb = false;
+  let contextIndent = -1;
+  let knowledgeBase: string | undefined;
+  let policyBundle: string | undefined;
+
+  for (const rawLine of text.split(/\r?\n/u)) {
+    const line = rawLine.replace(/\s+#.*$/u, "");
+    if (!line.trim() || line.trimStart().startsWith("#")) continue;
+    const indent = line.length - line.trimStart().length;
+    const trimmed = line.trim();
+    if (indent === 0) {
+      inContextDb = trimmed === "contextdb:";
+      contextIndent = inContextDb ? indent : -1;
+      continue;
+    }
+    if (!inContextDb || indent <= contextIndent) {
+      inContextDb = false;
+      continue;
+    }
+    const match = /^([A-Za-z_][A-Za-z0-9_-]*):\s*(.*?)\s*$/u.exec(trimmed);
+    if (!match) continue;
+    const [, key, value] = match;
+    const normalized = stripScalar(value);
+    if (key === "knowledge_base") knowledgeBase = normalized;
+    if (key === "policy_bundle") policyBundle = normalized;
+  }
+
+  if (!knowledgeBase && !policyBundle) return null;
+  if (!knowledgeBase) {
+    throw new Error(
+      "ContextDB configuration requires contextdb.knowledge_base",
+    );
+  }
+  return {
+    knowledge_base: knowledgeBase,
+    ...(policyBundle ? { policy_bundle: policyBundle } : {}),
+  };
+}
+
+function readSingleKnowledgeBaseFromEnv(): string | undefined {
+  const values = (process.env.BSCF_CONTEXTDB_KB ?? "")
+    .split(",")
+    .map((value) => normalizeOptional(value))
+    .filter((value): value is string => Boolean(value));
+  if (values.length > 1) {
+    throw new Error(
+      "ContextDB sync requires one knowledge base. Configure contextdb.knowledge_base.",
+    );
+  }
+  return values[0];
+}
+
+function normalizeOptional(value: string | undefined): string | undefined {
+  if (value === undefined) return undefined;
+  const normalized = stripScalar(value);
+  return normalized || undefined;
+}
+
+function stripScalar(value: string): string {
+  return value.trim().replace(/^['"]|['"]$/gu, "");
+}

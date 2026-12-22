@@ -261,8 +261,7 @@ function failedCheckFindings(input: EvaluationInput): string[] {
 function isBlocking(record: EvaluationRecord, policy: PolicyBundle): boolean {
   if (record.enforcement !== "required" || record.status === "passed") return false;
   if (policy.exceptions.some((item) => item.rule_id === record.rule_id)) return false;
-  if (record.rule_id === "backend-logging-secrets" || (/^supply-(?:backend|frontend|fullstack)$/u.test(policy.bundle_id) && record.status === "skipped")) return true;
-  if (record.status === "skipped") return false;
+  if (record.status === "skipped") return record.enforcement === "required";
   const rule = policy.rules.find((candidate) => candidate.id === record.rule_id);
   return record.status === "failed" || (record.status === "unknown" && (rule?.on_unknown ?? "block") === "block");
 }

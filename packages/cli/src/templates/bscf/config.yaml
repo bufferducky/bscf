@@ -78,17 +78,24 @@ session_auto_commit: false
 # Independent repositories under a non-Git Workspace. Tasks can select a subset
 # through task.json.repositories[]. The Workspace itself stays outside Git.
 # repositories:
-#   supply_mall_server:
-#     path: supply_mall_server
+#   backend:
+#     path: backend
 #     type: backend
-#     role: 运营端
-#   supply_merchant_server:
-#     path: supply_merchant_server
-#     type: backend
-#     role: 商家端
+#     role: backend service
 
 # Default package used when --package is not specified.
 # default_package: frontend
+
+#-------------------------------------------------------------------------------
+# ContextDB policy binding
+#-------------------------------------------------------------------------------
+# The knowledge base is project-wide. If it contains one Policy bundle, BSCF
+# selects that bundle from the synced documents. Set policy_bundle only when
+# the knowledge base contains multiple bundles.
+#
+# contextdb:
+#   knowledge_base: your-knowledge-base
+#   policy_bundle: your-policy-bundle
 
 #-------------------------------------------------------------------------------
 # Channel worker OOM guard

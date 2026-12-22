@@ -15,11 +15,11 @@ import {
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
 import {
-  isSupplyTask,
-  requireSupplyPolicy,
-  supplyBinding,
-  supplyEvidenceDigest,
-} from "../utils/supply-policy.js";
+  policyBinding,
+  policyEvidenceDigest,
+  requireBoundPolicy,
+} from "../utils/context-policy.js";
+import { resolveContextBinding } from "../utils/context-binding.js";
 import { resolveTaskDir } from "./context.js";
 import {
   buildEvidenceInput,
@@ -58,7 +58,7 @@ export function registerEvaluateCommand(program: Command): void {
     )
     .option(
       "--ai-result <file>",
-      "Supply tasks require {binding, results} from the current check --json. Other tasks use a rule map.",
+      "Bound policies require {binding, results} from the current check --json. Other tasks use a rule map.",
     )
     .option(
       "--plugin-registry <file>",
@@ -85,16 +85,15 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
   const taskDir = resolveTaskDir(root, options.task);
   const evidence = loadEvidenceFile(taskDir);
   const state = loadContextState(evidencePaths(taskDir).contextState);
-  const supply = isSupplyTask(root, taskDir);
-  const policy = supply
-    ? requireSupplyPolicy(root, taskDir)
-    : loadPolicy(root, state, options.policy);
+  const contextBinding = resolveContextBinding(root);
+  const boundPolicy = contextBinding ? requireBoundPolicy(root, taskDir) : null;
+  const policy = boundPolicy ?? loadPolicy(root, state, options.policy);
   if (
-    supply &&
+    contextBinding &&
     (options.policy || evidence.contextdb.policy_digest !== policy.digest)
   )
     throw new Error(
-      "Use the bound supply policy and run bscf check before evaluation",
+      "Use the bound ContextDB policy and run bscf check before evaluation",
     );
   // Commander exposes dashed options in camelCase. Keep the snake_case
   // property for direct callers and previously published integrations.
@@ -104,10 +103,12 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
     ? loadEvaluationResults(
         root,
         aiResultPath,
-        supply ? supplyBinding(evidence) : undefined,
+        contextBinding
+          ? policyBinding(evidence, state?.policy.binding)
+          : undefined,
       )
     : undefined;
-  if (supply) {
+  if (contextBinding) {
     const input = buildEvidenceInput(
       root,
       taskDir,
@@ -118,25 +119,22 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
       input.snapshot !== evidence.snapshot ||
       evidenceInputDigest(input) !== evidence.input_digest
     )
-      throw new Error("Stale supply evidence, run bscf check --json again");
+      throw new Error("Stale ContextDB evidence, run bscf check --json again");
   }
-  const targets = supply
-    ? resolveTaskRepositories(root, taskDir).map((repo) => ({
+  const repositories = resolveTaskRepositories(root, taskDir);
+  const targets = repositories.length
+    ? repositories.map((repo) => ({
         root: repo.gitRoot,
         base: state?.repositories[repo.id]?.base ?? "HEAD",
       }))
     : root;
-  if (!targets.length)
-    throw new Error("Supply task has no selected repositories");
   const builtinResults = Object.fromEntries(
     policy.rules
       .filter((rule) => resolveVerifier(rule) === "builtin")
       .map((rule) => [rule.id, runBuiltinEvaluation(targets, rule.id)]),
   );
   const trustedPlugins = loadTrustedPlugins(root, pluginRegistryPath);
-  const checkStatus = supply
-    ? evidenceStatusForChecks(evidence.tests, evidence.plugins)
-    : evidence.status;
+  const checkStatus = evidenceStatusForChecks(evidence.tests, evidence.plugins);
   const summary = evaluatePolicy({
     policy,
     check_status: checkStatus,
@@ -144,12 +142,9 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
     plugins: evidence.plugins,
     diff_digest: evidence.snapshot,
     check_input_digest: evidence.input_digest,
-    evidence_digest: supply
-      ? supplyEvidenceDigest(evidence)
-      : digestJson({
-          tests: evidence.tests,
-          plugins: evidence.plugins,
-        }),
+    evidence_digest: contextBinding
+      ? policyEvidenceDigest(evidence)
+      : digestJson({ tests: evidence.tests, plugins: evidence.plugins }),
     ai_results: aiResults,
     builtin_results: builtinResults,
     trusted_plugin_ids: trustedPlugins.ids,
@@ -158,7 +153,7 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
   const paths = evidencePaths(taskDir);
   writeJsonAtomic(paths.evidence, {
     ...evidence,
-    ...(supply ? { status: checkStatus, review: null } : {}),
+    ...(contextBinding ? { status: checkStatus, review: null } : {}),
     verification: null,
     gate: null,
     evaluation_status: summary.status,
@@ -173,7 +168,7 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
 function loadEvaluationResults(
   root: string,
   resultPath: string,
-  binding?: ReturnType<typeof supplyBinding>,
+  binding?: ReturnType<typeof policyBinding>,
 ): Record<string, EvaluationResultInput> {
   const file = path.isAbsolute(resultPath)
     ? resultPath

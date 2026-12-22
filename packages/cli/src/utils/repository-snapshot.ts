@@ -23,14 +23,22 @@ export function repositorySnapshot(cwd: string): string {
     .split("\0")
     .filter((entry) => entry && !isManagedEvidenceStatus(entry))
     .join("\0");
-  const diff = git(root, ["diff", "--no-ext-diff", "--binary"]).toString(
-    "base64",
-  );
+  const diff = git(root, [
+    "diff",
+    "--no-ext-diff",
+    "--binary",
+    "--",
+    ".",
+    ...MANAGED_EVIDENCE_EXCLUDES,
+  ]).toString("base64");
   const cached = git(root, [
     "diff",
     "--cached",
     "--no-ext-diff",
     "--binary",
+    "--",
+    ".",
+    ...MANAGED_EVIDENCE_EXCLUDES,
   ]).toString("base64");
   const untracked = git(root, [
     "ls-files",
@@ -57,6 +65,15 @@ export function repositorySnapshot(cwd: string): string {
     .update(JSON.stringify({ head, status, diff, cached, untracked }))
     .digest("hex");
 }
+
+const MANAGED_EVIDENCE_EXCLUDES = [
+  ":(exclude).bscf/cache/contextdb/**",
+  ":(exclude).bscf/tasks/**/evidence.json",
+  ":(exclude).bscf/tasks/**/context-state.json",
+  ":(exclude).bscf/tasks/**/knowledge-receipts.json",
+  ":(exclude).bscf/tasks/**/knowledge-cache/**",
+  ":(exclude).bscf/tasks/**/validation/code-review/**",
+];
 
 function isManagedEvidenceStatus(entry: string): boolean {
   return isManagedEvidencePath(entry.slice(3).split("\0")[0] ?? "");

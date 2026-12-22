@@ -15,7 +15,7 @@ function policy(
 ): PolicyBundle {
   return {
     schema_version: 1,
-    bundle_id: "supply-backend",
+    bundle_id: "team-backend",
     digest,
     rules,
     exceptions,

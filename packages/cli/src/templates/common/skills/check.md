@@ -18,12 +18,12 @@ changes, and new files. Preserve other work and honor read-only requests.
 
 ## Step 2: Read Task Artifacts and Applicable Specs
 
-For supply-chain frontend and backend work, including short requests such as “开发完成，帮我检查”,
+For work with a ContextDB binding, including short requests such as “开发完成，帮我检查”,
 run `bscf context sync --ensure --task "<task-path>" --json`. Stop if it fails.
 Run `bscf context check --task "<task-path>" --json` and read the relevant
-pinned gyl-specs documents from the current `entries[].file` paths before
+pinned ContextDB documents from the current `entries[].file` paths before
 reviewing the diff. Match their digests to the latest `contextdb.sync` receipt.
-Use only the bound `gyl-specs` documents as development standards for supply tasks.
+Use only the bound ContextDB documents as development standards for ContextDB-bound tasks.
 Load the applicable frontend or backend index, or both for mixed tasks.
 
 Read the current task artifacts in order:
@@ -46,7 +46,7 @@ Read the specific guideline files referenced — the index is a pointer, not the
 
 ## Step 3: Run Project Checks
 
-For supply tasks, review each pinned gyl-specs rule against the task baseline
+For ContextDB-bound tasks, review each pinned ContextDB rule against the task baseline
 in the applicable repositories, including new files. For frontend rules, use
 the six published frontend guidelines. For backend rules, inspect changed
 model fields and complex business methods, and trace sensitive data flows
@@ -64,13 +64,13 @@ bscf check --task <task-dir> --json --command '["pnpm","lint"]' \
   --command '["pnpm","typecheck"]' --command '["pnpm","test"]'
 ```
 
-For supply tasks, use the exact `binding` returned by this `check --json`.
+For ContextDB-bound tasks, use the exact `binding` returned by this `check --json`.
 Write `{"binding": <binding>, "results": {"<rule-id>": {"status": "passed", "reason": "<review evidence>"}}}`
 with actual judgments for every policy rule. Always include `backend-logging-secrets`
 when required, even after a clean scan. Missing or skipped judgments block delivery.
 Never relabel an old result with a new binding.
 
-For supply tasks, run `bscf evaluate --task <task-dir> --ai-result <file> --json` with that file
+For ContextDB-bound tasks, run `bscf evaluate --task <task-dir> --ai-result <file> --json` with that file
 outside the repositories. Report all blocking rules. After fixes, rerun checks
 and evaluation before full review and verification.
 
@@ -101,7 +101,7 @@ the final report and record.
 
 ### Spec Sync
 
-- [ ] Does the authoritative spec need an update? For supply tasks, propose the change in `gyl-specs`.
+- [ ] Does the authoritative spec need an update? For ContextDB-bound tasks, propose the change in the bound ContextDB.
 
 > "If I fixed a bug or discovered something non-obvious, should I document it so future me won't hit the same issue?" → If YES, update the relevant spec doc.
 
@@ -155,7 +155,7 @@ If a fix would touch files outside the current task's scope, say so and stop ins
 
 ## Step 7: Record the Review
 
-For supply tasks, record the actual review with `bscf review --task <task-dir> --status passed --scope full --report <report>`
+For ContextDB-bound tasks, record the actual review with `bscf review --task <task-dir> --status passed --scope full --report <report>`
 only after evaluation passes. Use `--status blocked` for failed or read-only reviews.
 Map every approved ID exactly once in `<task-dir>/acceptance.json` as `{"items":[{"id":"AC01","status":"passed","evidence":"..."}]}`.
 Run `bscf verify --task <task-dir> --acceptance <task-dir>/acceptance.json --json`.

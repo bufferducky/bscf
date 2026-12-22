@@ -50,6 +50,8 @@ export interface ContextDbReceipt {
   on_error: ContextDbErrorPolicy;
   rule_id: string;
   sources: ContextDbDocumentSource[];
+  /** Whether the receipt covers the complete configured knowledge base. */
+  coverage?: "full" | "selected";
   error_kind?: ContextDbReceiptErrorKind;
 }
 
@@ -83,8 +85,14 @@ export interface ContextPolicyState {
   authority: string;
   bundle_digests: Record<string, string>;
   enforcement: Record<string, string>;
+  binding?: ContextPolicyBinding;
   rules?: Record<string, ContextPolicyRule>;
   exceptions: PolicyException[];
+}
+
+export interface ContextPolicyBinding {
+  knowledge_base: string;
+  policy_bundle: string;
 }
 
 export interface ContextPolicyRule {
@@ -333,6 +341,15 @@ function parseReceipt(input: unknown, label: string): ContextDbReceipt {
     sources: requireArray(object.sources, `${label}.sources`).map((source, index) =>
       parseDocumentSource(source, `${label}.sources[${index}]`),
     ),
+    ...(object.coverage === undefined
+      ? {}
+      : {
+          coverage: requireEnum(
+            object.coverage,
+            ["full", "selected"],
+            `${label}.coverage`,
+          ) as "full" | "selected",
+        }),
     ...(errorKind === undefined ? {} : { error_kind: errorKind }),
   };
 }
@@ -474,12 +491,31 @@ function parsePolicyState(input: unknown): ContextPolicyState {
     object.rules === null || object.rules === undefined
       ? undefined
       : parseContextPolicyRules(object.rules);
+  const binding =
+    object.binding === null || object.binding === undefined
+      ? undefined
+      : parseContextPolicyBinding(object.binding);
   return {
     authority: requireDigest(object.authority, "context state.policy.authority"),
     bundle_digests: bundleDigests,
     enforcement,
     exceptions,
+    ...(binding === undefined ? {} : { binding }),
     ...(rules === undefined ? {} : { rules }),
+  };
+}
+
+function parseContextPolicyBinding(input: unknown): ContextPolicyBinding {
+  const object = requireObject(input, "context state.policy.binding");
+  return {
+    knowledge_base: requireNonEmptyString(
+      object.knowledge_base,
+      "context state.policy.binding.knowledge_base",
+    ),
+    policy_bundle: requireNonEmptyString(
+      object.policy_bundle,
+      "context state.policy.binding.policy_bundle",
+    ),
   };
 }
 

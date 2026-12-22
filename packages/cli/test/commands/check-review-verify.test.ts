@@ -160,7 +160,7 @@ describe("P3 check, review, and verify chain", () => {
       policy,
       JSON.stringify({
         schema_version: 1,
-        bundle_id: "supply-backend",
+        bundle_id: "team-backend",
         digest,
         rules: [
           { id: "tests", enforcement: "required", digest, verifier: "check" },
@@ -211,7 +211,7 @@ describe("P3 check, review, and verify chain", () => {
         documents: [],
         policy: {
           schema_version: 1,
-          bundle_id: "supply-backend",
+          bundle_id: "team-backend",
           digest: "b".repeat(64),
           rules: [{ id: "backend-comments", enforcement: "required", digest: "c".repeat(64) }],
           exceptions: [],
