@@ -79,7 +79,6 @@ export function createInitialEvidence(taskId: string): EvidenceIndex {
   return {
     schema_version: CONTEXTDB_SCHEMA_VERSION,
     task_id: taskId,
-    status: "pending",
     current_run: null,
     input_digest: null,
     contextdb: {
@@ -93,9 +92,7 @@ export function createInitialEvidence(taskId: string): EvidenceIndex {
     warnings: [],
     evaluation_status: null,
     evaluations: [],
-    review: null,
     verification: null,
-    gate: null,
   };
 }
 

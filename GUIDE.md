@@ -175,16 +175,15 @@ python3 ./.bscf/scripts/get_context.py --mode phase --step 2.2 --platform codex
 
 ## 5. 检查、审查与验收
 
-**采用基础工作流时**，按项目规范运行 lint、类型检查和测试，核对变更是否覆盖 PRD 的验收条件。内置 `.bscf/scripts/review_evidence.py` 可记录审查基线、涉及仓库和所用规范。常规顺序是用 `capture` 捕获输入，在任务的 `validation/code-review/<检查编号>/report.md` 记录实际范围与结果，再用 `record` 记录结论。交付或续办前，用 `verify` 检查这份结论对当前输入是否仍然适用。完整参数见该脚本的 `--help` 与 `.bscf/workflow.md` 的检查章节。
+**采用基础工作流时**，按项目规范运行 lint、类型检查和测试，核对变更是否覆盖 PRD 的验收条件。内置 `.bscf/scripts/review_evidence.py` 只用于保存可选的报告文件。常规顺序是用 `capture` 捕获输入，在任务的 `validation/code-review/<检查编号>/report.md` 记录实际范围与结果，再用 `record` 保存报告元数据。它不写入交付证据，也不替代 `bscf verify`。
 
-**需要显式 CLI 证据时**，可以运行 `bscf check`、`bscf review` 和 `bscf verify`。这组命令在任务中读写 `evidence.json`，使用的输入包含 Git 状态、任务产物和上下文。请从有初始提交的 Git 仓库根目录运行。普通终端有多个任务时显式传入 `--task`，可以直接用任务目录名，也可以传 `.bscf/tasks/...` 形式的路径。
+**需要显式 CLI 证据时**，运行 `bscf check`、`bscf evaluate` 和 `bscf verify`。这组命令在任务中读写 `evidence.json`，使用的输入包含 Git 状态、任务产物和上下文。请从有初始提交的 Git 仓库根目录运行。普通终端有多个任务时显式传入 `--task`，可以直接用任务目录名，也可以传 `.bscf/tasks/...` 形式的路径。
 
 | 命令 | 作用和应检查的结果 |
 | --- | --- |
 | `bscf check` | 运行配置的 lint、类型检查、测试或插件，并保存命令与结果。可重复使用 `--command` 传入 JSON 参数数组，也可在 `.bscf/checks.json` 的 `commands` 中配置。 |
 | `bscf evaluate` | 对存在策略规则的任务，根据检查证据和策略记录逐规则评估结果。可以使用同步到任务的策略，也支持显式提供 JSON 策略包或 Markdown 策略文档。 |
-| `bscf review` | 将实际审查结论写入证据。可记录全量或增量范围、阻塞数和验证缺口，或用 `--report` 关联报告。 |
-| `bscf verify` | 核对当前输入与检查、策略评估和审查证据是否匹配，并检查验收映射、警告处理和全量审查结论。 |
+| `bscf verify` | 核对当前输入、检查结果、策略评估、验收映射和警告处理，并写入唯一最终门禁结论。 |
 
 以快速入门的测试说明任务为例，可将下列结构保存为 `acceptance.json`。实际执行后填写观察到的结果，`id` 对应 PRD 中的验收条目。
 
@@ -205,13 +204,13 @@ python3 ./.bscf/scripts/get_context.py --mode phase --step 2.2 --platform codex
 ```sh
 task_dir=".bscf/tasks/实际任务目录名"
 bscf check --task "$task_dir" --command '["npm","test"]'
-bscf review --task "$task_dir" --status passed --scope full
+bscf evaluate --task "$task_dir"
 bscf verify --task "$task_dir" --acceptance acceptance.json
 ```
 
-如果检查后又修改了代码、暂存区或任务输入，重新执行相关检查并记录新的审查结论。存在策略时，`evaluate` 放在 `check` 之后，再继续审查与验证。运行成功的测试、实际审查通过与可复用的交付证据分别由命令记录。
+如果检查后又修改了代码、暂存区或任务输入，重新执行相关检查和评估，再执行验证。运行成功的测试、策略结果和最终交付证据分别由命令记录。
 
-例如测试已经通过，审查时又修正了 README 里的执行目录，旧检查所记录的快照就与当前版本不同。先按新说明核对命令，再为当前版本跑检查、记录审查结论并验证。若卡在验收映射缺项，先按 PRD 补齐该条的真实证据。验收文件如果写在仓库内，更新后也应按新输入重新捕获检查结果。
+例如测试已经通过，随后修正了 README 里的执行目录，旧检查所记录的快照就与当前版本不同。先按新说明核对命令，再为当前版本重新检查、评估和验证。若卡在验收映射缺项，先按 PRD 补齐该条的真实证据。
 
 ## 6. 接入 ContextDB 交付门禁
 
@@ -223,23 +222,23 @@ flowchart LR
     A -->|"context sync"| B["项目文档缓存<br/>.bscf/cache/contextdb/"]
     M["本地 JSON 清单"] -->|"context sync"| B
     B --> C["任务缓存引用<br/>knowledge-cache/pins.json"]
-    P["同步到任务的策略<br/>context-state.json"] --> E["检查、评估、审查记录<br/>evidence.json"]
+    P["同步到任务的策略<br/>context-state.json"] --> E["检查、评估、验证记录<br/>evidence.json"]
     R --> E
-    C --> G["gate verify<br/>先检查缓存，再验证证据"]
+    C --> G["bscf verify<br/>检查 freshness 并完成门禁"]
     E --> G
 ```
 
 1. **检索。** 使用 `bscf context search "测试规范" --kb <知识库名> --task <任务路径>` 查找资料。任务回执保存查询和来源摘要，便于后续辨认引用依据。
 2. **同步。** 用 `bscf context sync --task <任务路径> --manifest <清单文件>` 同步本地清单；使用在线提供方时配置 `BSCF_CONTEXTDB_KB`。同步将文档写入项目缓存，并在任务目录下固定引用。可用 `--policy <文件>` 同步 JSON 策略包。
 3. **检查有效性。** 用 `bscf context check --task <任务路径> --json` 查看缓存状态。将同步和验收映射准备在跑检查之前。
-4. **执行验收。** 完成检查、适用的策略评估和全量审查后，运行 `bscf gate verify --task <任务路径> --acceptance <验收映射>`。如要用本地清单进行一次过期恢复，可再传入 `--manifest`。
+4. **执行验收。** 完成检查和适用的策略评估后，运行 `bscf verify --task <任务路径> --acceptance <验收映射>`。如要用本地清单进行一次过期恢复，可再传入 `--manifest`。
 
 | 返回或提示 | 处理方式 |
 | --- | --- |
 | `current` | 缓存与任务引用一致，可继续验证当前任务证据。 |
 | `stale` | 门禁会尝试同步一次。若输入发生变化，按变化后的资料重新检查、评估和审查。 |
 | `missing` 或 `unknown` | 核对是否已经同步、任务路径是否正确，并检查缓存和引用记录。 |
-| 证据已过期、缺验收记录或审查有阻塞 | 查看 `--json` 的验证结果，补齐真实记录或复跑失效步骤后再验证。 |
+| 证据已过期或缺验收记录 | 查看 `--json` 的验证结果，补齐真实记录或复跑失效步骤后再验证。 |
 
 ## 7. 维护项目接入
 

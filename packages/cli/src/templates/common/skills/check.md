@@ -56,7 +56,7 @@ Include those judgments under the same rule IDs in the AI result file
 
 Use the explicit BSCF check entry to run the project's lint, type-check, test,
 and trusted plugin checks. Each command is passed as a JSON argv array so the
-same execution result can be reused by review and verify without running it a
+same execution result can be reused by evaluate and verify without running it a
 second time.
 
 ```bash
@@ -72,16 +72,14 @@ Never relabel an old result with a new binding.
 
 For ContextDB-bound tasks, run `bscf evaluate --task <task-dir> --ai-result <file> --json` with that file
 outside the repositories. Report all blocking rules. After fixes, rerun checks
-and evaluation before full review and verification.
+and evaluation before verification.
 
 Fix confirmed problems within the task's scope when editing is authorized.
-Review and verify consume `evidence.json`; they do not execute these checks.
+Evaluate and verify consume `evidence.json`; they do not execute these checks.
 
-For the final task review, capture evidence **before** running the final
-checks. See the **Review evidence** section in
-`.bscf/workflow.md`. If repairs change the evidence, capture a new run and
-repeat the applicable checks. For a delegated check, the main session owns
-the final report and record.
+Optional review reports can be captured before the final checks. See the
+**Optional review report** section in `.bscf/workflow.md`. Reports are separate
+files and do not participate in the final delivery verdict.
 
 ## Step 4: Review Against Checklist
 
@@ -153,16 +151,13 @@ Report every violation you find. Then:
 
 If a fix would touch files outside the current task's scope, say so and stop instead of widening the change.
 
-## Step 7: Record the Review
+## Step 7: Record the Verification
 
-For ContextDB-bound tasks, record the actual review with `bscf review --task <task-dir> --status passed --scope full --report <report>`
-only after evaluation passes. Use `--status blocked` for failed or read-only reviews.
 Map every approved ID exactly once in `<task-dir>/acceptance.json` as `{"items":[{"id":"AC01","status":"passed","evidence":"..."}]}`.
 Run `bscf verify --task <task-dir> --acceptance <task-dir>/acceptance.json --json`.
-Only a full CLI pass authorizes handoff. Python captures and reports are supplemental.
+Only the verification result authorizes handoff. Python captures and reports are supplemental.
 
-For standalone Python reviews, save the task-local report with the inspected scope, findings, commands,
-results, and validation gaps. Record its status and scope using
-`review_evidence.py`. A full pass requires the final checks to pass and no
-open blockers or required validation gaps. Record blocked or read-only checks
-with their actual outcome so an older pass is not reused.
+For optional Python reports, save the task-local report with the inspected scope,
+findings, commands, results, and validation gaps. Record its status and scope
+using `review_evidence.py`. The report is informational and does not authorize
+handoff.

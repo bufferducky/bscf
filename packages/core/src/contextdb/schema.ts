@@ -1,6 +1,6 @@
 /**
  * Versioned, JSON-only contracts shared by ContextDB adapters, task-side
- * state, and review evidence.
+ * state and delivery evidence.
  *
  * The core package owns the shape and validation of these files. It does not
  * know how a CLI displays failures or how a remote ContextDB is queried.
@@ -160,27 +160,18 @@ export interface EvidenceWarning {
   reason: string | null;
 }
 
-export interface EvidenceReview {
-  status: EvidenceStatus;
-  scope: "full" | "incremental";
-  blocking_issues: number;
-  validation_gaps: number;
-  report_sha256: string | null;
-  input_digest: string;
-  recorded_at: string;
-}
-
 export interface EvidenceVerification {
   status: EvidenceStatus;
   input_digest: string | null;
   errors: string[];
   warnings: string[];
+  recovery: EvidenceVerificationRecovery;
   verified_at: string | null;
 }
 
-export interface EvidenceGateRecovery {
+export interface EvidenceVerificationRecovery {
   attempted: boolean;
-  trigger: "gate_stale_recovery" | null;
+  trigger: "context_stale_recovery" | null;
   old_digest: string | null;
   new_digest: string | null;
   old_snapshot_id: string | null;
@@ -214,18 +205,9 @@ export interface EvaluationSummary {
   recorded_at: string;
 }
 
-export interface EvidenceGate {
-  action: "verify";
-  status: EvidenceStatus;
-  recovery: EvidenceGateRecovery;
-  errors: string[];
-  recorded_at: string;
-}
-
 export interface EvidenceIndex {
   schema_version: typeof CONTEXTDB_SCHEMA_VERSION;
   task_id: string;
-  status: EvidenceStatus;
   current_run: string | null;
   input_digest: string | null;
   contextdb: {
@@ -239,9 +221,7 @@ export interface EvidenceIndex {
   warnings: EvidenceWarning[];
   evaluation_status?: EvaluationSummaryStatus | null;
   evaluations?: EvaluationRecord[];
-  review: EvidenceReview | null;
   verification: EvidenceVerification | null;
-  gate?: EvidenceGate | null;
 }
 
 export interface SchemaResult<T> {
@@ -632,15 +612,15 @@ function parseDocumentChunk(
 function parseEvidenceIndex(input: unknown): EvidenceIndex {
   const object = requireObject(input, "evidence index");
   requireVersion(object, "evidence index");
+  for (const removed of ["status", "review", "gate"]) {
+    if (removed in object) {
+      throw new Error(`evidence index.${removed} is no longer supported`);
+    }
+  }
   const contextdb = requireObject(object.contextdb, "evidence index.contextdb");
   return {
     schema_version: CONTEXTDB_SCHEMA_VERSION,
     task_id: requireNonEmptyString(object.task_id, "evidence index.task_id"),
-    status: requireEnum(
-      object.status,
-      ["pending", "passed", "blocked"],
-      "evidence index.status",
-    ),
     current_run: requireNullableString(
       object.current_run,
       "evidence index.current_run",
@@ -691,15 +671,9 @@ function parseEvidenceIndex(input: unknown): EvidenceIndex {
                 `evidence index.evaluations[${index}]`,
               ),
           ),
-    review: object.review === null || object.review === undefined
-      ? null
-      : parseEvidenceReview(object.review, "evidence index.review"),
     verification: object.verification === null || object.verification === undefined
       ? null
       : parseEvidenceVerification(object.verification, "evidence index.verification"),
-    gate: object.gate === null || object.gate === undefined
-      ? null
-      : parseEvidenceGate(object.gate, "evidence index.gate"),
   };
 }
 
@@ -741,19 +715,6 @@ function parseEvaluationRecord(input: unknown, label: string): EvaluationRecord 
   };
 }
 
-function parseEvidenceReview(input: unknown, label: string): EvidenceReview {
-  const object = requireObject(input, label);
-  return {
-    status: requireEnum(object.status, ["pending", "passed", "blocked"], `${label}.status`),
-    scope: requireEnum(object.scope, ["full", "incremental"], `${label}.scope`),
-    blocking_issues: requireNonNegativeInteger(object.blocking_issues, `${label}.blocking_issues`),
-    validation_gaps: requireNonNegativeInteger(object.validation_gaps, `${label}.validation_gaps`),
-    report_sha256: requireNullableDigest(object.report_sha256, `${label}.report_sha256`),
-    input_digest: requireDigest(object.input_digest, `${label}.input_digest`),
-    recorded_at: requireNonEmptyString(object.recorded_at, `${label}.recorded_at`),
-  };
-}
-
 function parseEvidenceVerification(input: unknown, label: string): EvidenceVerification {
   const object = requireObject(input, label);
   return {
@@ -761,60 +722,42 @@ function parseEvidenceVerification(input: unknown, label: string): EvidenceVerif
     input_digest: requireNullableDigest(object.input_digest, `${label}.input_digest`),
     errors: requireStringArray(object.errors, `${label}.errors`),
     warnings: requireStringArray(object.warnings, `${label}.warnings`),
+    recovery: parseEvidenceVerificationRecovery(object.recovery, `${label}.recovery`),
     verified_at: requireNullableString(object.verified_at, `${label}.verified_at`),
   };
 }
 
-function parseEvidenceGate(input: unknown, label: string): EvidenceGate {
+function parseEvidenceVerificationRecovery(
+  input: unknown,
+  label: string,
+): EvidenceVerificationRecovery {
   const object = requireObject(input, label);
-  const recovery = requireObject(object.recovery, `${label}.recovery`);
   return {
-    action: requireEnum(object.action, ["verify"], `${label}.action`),
-    status: requireEnum(object.status, ["pending", "passed", "blocked"], `${label}.status`),
-    recovery: {
-      attempted: requireBoolean(
-        recovery.attempted,
-        `${label}.recovery.attempted`,
-      ),
-      trigger:
-        recovery.trigger === null || recovery.trigger === undefined
-          ? null
-          : requireEnum(
-              recovery.trigger,
-              ["gate_stale_recovery"],
-              `${label}.recovery.trigger`,
-            ) as "gate_stale_recovery",
-      old_digest:
-        recovery.old_digest === undefined
-          ? null
-          : requireNullableDigest(
-              recovery.old_digest,
-              `${label}.recovery.old_digest`,
-            ),
-      new_digest:
-        recovery.new_digest === undefined
-          ? null
-          : requireNullableDigest(
-              recovery.new_digest,
-              `${label}.recovery.new_digest`,
-            ),
-      old_snapshot_id: requireNullableString(
-        recovery.old_snapshot_id,
-        `${label}.recovery.old_snapshot_id`,
-      ),
-      new_snapshot_id: requireNullableString(
-        recovery.new_snapshot_id,
-        `${label}.recovery.new_snapshot_id`,
-      ),
-      result: requireEnum(
-        recovery.result,
-        ["not_needed", "passed", "failed"],
-        `${label}.recovery.result`,
-      ),
-      error: requireNullableString(recovery.error, `${label}.recovery.error`),
-    },
-    errors: requireStringArray(object.errors, `${label}.errors`),
-    recorded_at: requireNonEmptyString(object.recorded_at, `${label}.recorded_at`),
+    attempted: requireBoolean(object.attempted, `${label}.attempted`),
+    trigger:
+      object.trigger === null || object.trigger === undefined
+        ? null
+        : requireEnum(
+            object.trigger,
+            ["context_stale_recovery"],
+            `${label}.trigger`,
+          ) as "context_stale_recovery",
+    old_digest: requireNullableDigest(object.old_digest, `${label}.old_digest`),
+    new_digest: requireNullableDigest(object.new_digest, `${label}.new_digest`),
+    old_snapshot_id: requireNullableString(
+      object.old_snapshot_id,
+      `${label}.old_snapshot_id`,
+    ),
+    new_snapshot_id: requireNullableString(
+      object.new_snapshot_id,
+      `${label}.new_snapshot_id`,
+    ),
+    result: requireEnum(
+      object.result,
+      ["not_needed", "passed", "failed"],
+      `${label}.result`,
+    ),
+    error: requireNullableString(object.error, `${label}.error`),
   };
 }
 

@@ -10,9 +10,7 @@ import { ablate, restore } from "../commands/ablate.js";
 import { runMem } from "../commands/mem.js";
 import { registerContextCommand } from "../commands/context.js";
 import { registerCheckCommand } from "../commands/check.js";
-import { registerReviewCommand } from "../commands/review.js";
 import { registerVerifyCommand } from "../commands/verify.js";
-import { registerGateCommand } from "../commands/gate.js";
 import { registerEvaluateCommand } from "../commands/evaluate.js";
 import { registerRepositoriesCommand } from "../commands/repositories.js";
 import {
@@ -407,9 +405,7 @@ program
 registerChannelCommand(program);
 registerContextCommand(program);
 registerCheckCommand(program);
-registerReviewCommand(program);
 registerVerifyCommand(program);
-registerGateCommand(program);
 registerEvaluateCommand(program);
 registerRepositoriesCommand(program);
 

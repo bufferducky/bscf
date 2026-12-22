@@ -1,7 +1,6 @@
 {
   "schema_version": 1,
   "task_id": "task-demo",
-  "status": "passed",
   "current_run": "run-1",
   "input_digest": "6666666666666666666666666666666666666666666666666666666666666666",
   "contextdb": {
@@ -19,5 +18,24 @@
     }
   ],
   "plugins": [],
-  "warnings": []
+  "warnings": [],
+  "evaluation_status": null,
+  "evaluations": [],
+  "verification": {
+    "status": "passed",
+    "input_digest": "6666666666666666666666666666666666666666666666666666666666666666",
+    "errors": [],
+    "warnings": [],
+    "recovery": {
+      "attempted": false,
+      "trigger": null,
+      "old_digest": null,
+      "new_digest": null,
+      "old_snapshot_id": null,
+      "new_snapshot_id": null,
+      "result": "not_needed",
+      "error": null
+    },
+    "verified_at": "2026-12-22T00:00:00.000Z"
+  }
 }

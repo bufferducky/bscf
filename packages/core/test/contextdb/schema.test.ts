@@ -31,9 +31,9 @@ describe("ContextDB schemas", () => {
     expect(contextStateSchema.parse(loadFixture("context-state.json")).task_id).toBe(
       "task-demo",
     );
-    expect(evidenceIndexSchema.parse(loadFixture("evidence.json")).status).toBe(
-      "passed",
-    );
+    expect(
+      evidenceIndexSchema.parse(loadFixture("evidence.json")).verification?.status,
+    ).toBe("passed");
   });
 
   it("rejects a document page with a missing chunk index", () => {
@@ -51,5 +51,13 @@ describe("ContextDB schemas", () => {
     if (source) source.digest = "not-a-digest";
     const result = knowledgeReceiptsSchema.safeParse(fixture);
     expect(result.success).toBe(false);
+  });
+
+  it("rejects the removed delivery status fields", () => {
+    const fixture = loadFixture("evidence.json") as Record<string, unknown>;
+    fixture.status = "passed";
+    fixture.review = null;
+    fixture.gate = null;
+    expect(evidenceIndexSchema.safeParse(fixture).success).toBe(false);
   });
 });

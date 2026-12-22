@@ -139,12 +139,13 @@ describe("bscf template constants", () => {
     }
   });
 
-  it("reads review evidence and manual commit handoff directly from workflow.md", () => {
+  it("reads optional report evidence and manual commit handoff directly from workflow.md", () => {
     const source = new URL(
       "../../src/templates/bscf/workflow.md",
       import.meta.url,
     );
     expect(workflowMdTemplate).toBe(fs.readFileSync(source, "utf-8"));
+    expect(workflowMdTemplate).toContain("Optional review report");
     expect(workflowMdTemplate).toContain("review_evidence.py capture");
     expect(workflowMdTemplate).toContain("review_evidence.py verify");
     expect(workflowMdTemplate).toContain("The user stages and commits");

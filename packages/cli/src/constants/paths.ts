@@ -39,7 +39,7 @@ export const FILE_NAMES = {
   CONTEXT_STATE: "context-state.json",
   /** ContextDB query receipts */
   KNOWLEDGE_RECEIPTS: "knowledge-receipts.json",
-  /** Aggregated review and verify evidence */
+  /** Aggregated check, evaluation, and verification evidence */
   EVIDENCE: "evidence.json",
   /** Task-local ContextDB document pins */
   KNOWLEDGE_CACHE_PINS: "pins.json",

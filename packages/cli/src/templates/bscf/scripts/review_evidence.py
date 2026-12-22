@@ -4,19 +4,14 @@
 from __future__ import annotations
 
 import argparse
-import hashlib
-import json
 import re
-import subprocess
 import sys
-from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
 from common.io import read_json_checked, write_json
 from common.paths import get_repo_root
 from common.review_snapshot import file_hash, repository_root, snapshot
-from common.task_store import has_context_binding
 from common.task_utils import resolve_task_dir
 
 
@@ -63,68 +58,6 @@ def load(path: Path) -> dict[str, Any]:
 def save(path: Path, value: dict[str, Any]) -> None:
     if not write_json(local_path(path), value):
         raise OSError(f"Could not write {path}")
-
-
-def evidence_digest(value: object) -> str:
-    payload = json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=True).encode()
-    return hashlib.sha256(payload).hexdigest()
-
-
-def cli_managed(root: Path, task: Path) -> bool:
-    """The CLI owns its evidence. Python only owns captures and reports."""
-    if has_context_binding(root):
-        return True
-    path = local_path(task / "evidence.json")
-    if not path.is_file():
-        return False
-    current, reason = read_json_checked(path)
-    if current is None:
-        raise StaleEvidence(f"Invalid evidence.json: {reason}")
-    return str(current.get("current_run")).startswith("check-") or bool(current.get("evaluations"))
-
-
-def publish_evidence(task: Path, run: str, status: str, capture: dict[str, Any], result: dict[str, Any] | None) -> None:
-    """Aggregate review evidence without executing checks a second time."""
-    path = local_path(task / "evidence.json")
-    if cli_managed(get_repo_root(), task):
-        return
-    current, _ = read_json_checked(path)
-    current = current or {}
-    metadata, _ = read_json_checked(task / "task.json")
-    task_id = (metadata or {}).get("id") or task.name
-    snapshot_digest = evidence_digest(capture.get("repositories", []))
-    input_digest = evidence_digest({
-        "inputs": capture.get("inputs", {}),
-        "repositories": capture.get("repositories", []),
-    })
-    review_status = "passed" if status == "passed" else ("pending" if status == "pending" else "blocked")
-    blocking = result.get("blocking_issues", 0) if isinstance(result, dict) else 0
-    gaps = result.get("validation_gaps", 0) if isinstance(result, dict) else 0
-    review = {
-        "status": review_status,
-        "scope": result.get("scope", "full") if isinstance(result, dict) else "full",
-        "blocking_issues": blocking,
-        "validation_gaps": gaps,
-        "report_sha256": result.get("report_sha256") if isinstance(result, dict) else None,
-        "input_digest": input_digest,
-        "recorded_at": datetime.now(timezone.utc).isoformat(),
-    }
-    evidence = {
-        **current,
-        "schema_version": 1,
-        "task_id": task_id,
-        "status": review_status,
-        "current_run": run,
-        "input_digest": input_digest,
-        "contextdb": current.get("contextdb", {"receipts_digest": None, "policy_digest": None, "cache_digests": {}}),
-        "snapshot": snapshot_digest,
-        "tests": current.get("tests", []),
-        "plugins": current.get("plugins", []),
-        "warnings": current.get("warnings", []),
-        "review": review,
-        "verification": None,
-    }
-    save(path, evidence)
 
 
 def input_hashes(root: Path, task: Path, gates: list[str]) -> dict[str, str | None]:
@@ -212,8 +145,6 @@ def capture(root: Path, task: Path, directory: Path, args: argparse.Namespace) -
         "schema_version": VERSION, "project": str(root), "task": str(task),
         "gates": args.gate, "inputs": inputs, "repositories": states,
     })
-    capture_data = load(run / "capture.json")
-    publish_evidence(task, args.run, "pending", capture_data, None)
 
 
 def check_capture(
@@ -250,30 +181,8 @@ def check_capture(
             raise StaleEvidence(f"Reviewed code or Git index changed: {repo}")
 
 
-def invalidate_prior_pass(root: Path, task: Path, report: Path, args: argparse.Namespace) -> None:
-    """A newer negative report must supersede an earlier full CLI pass."""
-    if args.status == "passed" or not cli_managed(root, task):
-        return
-    current, _ = read_json_checked(local_path(task / "evidence.json"))
-    review = (current or {}).get("review")
-    if not isinstance(review, dict) or review.get("status") != "passed":
-        return
-    # Only the CLI may update the review, verification and gate fields.
-    outcome = subprocess.run(
-        ["bscf", "review", "--task", str(task), "--status", "blocked", "--scope", args.scope,
-         "--blocking-issues", str(args.blocking_issues), "--validation-gaps", str(args.validation_gaps),
-         "--report", str(report), "--json"],
-        cwd=root, capture_output=True, text=True, check=False,
-    )
-    # The CLI returns 2 for both a recorded block and a command failure.
-    updated, _ = read_json_checked(local_path(task / "evidence.json"))
-    latest = (updated or {}).get("review")
-    if not isinstance(latest, dict) or latest.get("status") != "blocked":
-        raise StaleEvidence(outcome.stderr.strip() or "Cannot invalidate prior CLI review.")
-
-
 def record(root: Path, task: Path, directory: Path, args: argparse.Namespace) -> None:
-    """Publish the review outcome only after the report and capture are ready."""
+    """Record report metadata only after the report and capture are ready."""
     run = run_directory(directory, args.run)
     report = local_path(run / "report.md")
     if not report.is_file() or not report.read_bytes().strip():
@@ -294,30 +203,18 @@ def record(root: Path, task: Path, directory: Path, args: argparse.Namespace) ->
     try:
         if result_path.exists():
             raise ValueError("This run already has a result. Use a new run ID.")
-        invalidate_prior_pass(root, task, report, args)
         save(result_path, {
             "schema_version": VERSION, "status": args.status, "scope": args.scope,
             "blocking_issues": args.blocking_issues, "validation_gaps": args.validation_gaps,
             "report_sha256": file_hash(report), "capture_sha256": captured_hash,
         })
         save(latest, {"schema_version": VERSION, "run": args.run, "sha256": file_hash(result_path)})
-        if capture_path.is_file():
-            publish_evidence(task, args.run, args.status, load(capture_path), load(result_path))
     finally:
         lock.rmdir()
 
 
 def verify(root: Path, task: Path, directory: Path, args: argparse.Namespace) -> None:
-    """Confirm that the latest full pass still covers the current task and repositories."""
-    if cli_managed(root, task):
-        acceptance = args.acceptance or str(task / "acceptance.json")
-        outcome = subprocess.run(
-            ["bscf", "verify", "--task", str(task), "--acceptance", acceptance, "--json"],
-            cwd=root, check=False,
-        )
-        if outcome.returncode:
-            raise StaleEvidence("CLI verification blocked. Return to step 2.2.")
-        return
+    """Confirm that the latest report still covers the current task and repositories."""
     latest = load(directory / "latest.json")
     run = run_directory(directory, latest.get("run"))
     result_path = local_path(run / "result.json")
@@ -337,28 +234,7 @@ def verify(root: Path, task: Path, directory: Path, args: argparse.Namespace) ->
             raise StaleEvidence(f"Review file is missing or changed: {path.name}")
     expected = args.repo or [path for path, _ in _task_repository_args(root, task)]
     check_capture(root, task, directory, load(capture_path), expected)
-    evidence_path = local_path(task / "evidence.json")
-    evidence = load_json_file(evidence_path)
-    capture_digest = evidence_digest({
-        "inputs": load(capture_path).get("inputs", {}),
-        "repositories": load(capture_path).get("repositories", []),
-    })
-    if not isinstance(evidence, dict):
-        raise StaleEvidence("evidence.json is invalid. Run a fresh review.")
-    external = evidence.get("external_review")
-    review_evidence = external if isinstance(external, dict) else evidence
-    if review_evidence.get("recorded_at") is None and evidence.get("current_run") != latest.get("run"):
-        raise StaleEvidence("evidence.json is not mapped to the latest review run. Run a fresh review.")
-    if review_evidence.get("status") != "passed" or review_evidence.get("input_digest") != capture_digest:
-        raise StaleEvidence("evidence.json is stale or blocked. Run a fresh review.")
     print(f"Review is current: {report}")
-
-
-def load_json_file(path: Path) -> object:
-    data, reason = read_json_checked(local_path(path))
-    if data is None:
-        raise StaleEvidence(f"{path.name}: {reason}. Run a fresh review.")
-    return data
 
 
 def nonnegative(value: str) -> int:
@@ -376,7 +252,6 @@ def main() -> int:
         sub.add_argument("--task", required=True, help="Task path reported by task.py current --source")
         sub.set_defaults(handler=command)
         if command is verify:
-            sub.add_argument("--acceptance", help="CLI acceptance mapping, defaults to task/acceptance.json")
             sub.add_argument("--repo", action="append", required=False, help="Repeat for every relevant repository; defaults to task repositories")
         else:
             sub.add_argument("--run", required=True, help="Unique run ID")

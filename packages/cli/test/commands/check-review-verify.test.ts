@@ -6,12 +6,11 @@ import { afterEach, describe, expect, it } from "vitest";
 import { parseCommands, runCheck } from "../../src/commands/check.js";
 import { runEvaluate } from "../../src/commands/evaluate.js";
 import { syncContext } from "../../src/commands/context.js";
-import { recordReview } from "../../src/commands/review.js";
 import { runVerify } from "../../src/commands/verify.js";
 import { loadContextState } from "../../src/utils/context-state.js";
 import { loadEvidenceFile } from "../../src/utils/evidence.js";
 
-describe("P3 check, review, and verify chain", () => {
+describe("check, evaluate, and verify chain", () => {
   let root: string;
   const originalCwd = process.cwd();
 
@@ -76,7 +75,7 @@ describe("P3 check, review, and verify chain", () => {
     expect(blocked.status).toBe("blocked");
   });
 
-  it("runs checks once, records review, verifies acceptance, and invalidates on code changes", async () => {
+  it("runs checks once, verifies acceptance without review, and invalidates on code changes", async () => {
     root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-p3-"));
     process.chdir(root);
     execFileSync("git", ["init", "-q"]);
@@ -98,30 +97,32 @@ describe("P3 check, review, and verify chain", () => {
       task,
       command: [JSON.stringify([process.execPath, "-e", "process.exit(0)"])],
     };
-    const review = { task, status: "passed", scope: "full" } as const;
     const verify = { task, acceptance };
     const checked = await runCheck(check);
     expect(checked.status).toBe("passed");
+    const initialEvidence = JSON.parse(
+      fs.readFileSync(path.join(taskPath, "evidence.json"), "utf8"),
+    ) as Record<string, unknown>;
+    expect(initialEvidence).not.toHaveProperty("status");
+    expect(initialEvidence).not.toHaveProperty("review");
+    expect(initialEvidence).not.toHaveProperty("gate");
     expect(loadContextState(contextStatePath)).not.toHaveProperty("verify");
-    expect(recordReview(review).status).toBe("passed");
-    expect(runVerify(verify)).toMatchObject({
+    expect(await runVerify(verify)).toMatchObject({
       status: "passed",
       input_digest: checked.input_digest,
     });
     expect(loadContextState(contextStatePath)).toMatchObject({ phase: "verify" });
     expect(loadContextState(contextStatePath)).not.toHaveProperty("verify");
-    expect(runVerify(verify)).toMatchObject({
+    expect(await runVerify(verify)).toMatchObject({
       status: "passed",
       input_digest: checked.input_digest,
     });
 
-    recordReview(review);
     expect(loadContextState(contextStatePath)).not.toHaveProperty("verify");
-    expect(loadEvidenceFile(taskPath).verification).toBeNull();
-    expect(runVerify(verify).status).toBe("passed");
+    expect(await runVerify(verify)).toMatchObject({ status: "passed" });
 
     fs.appendFileSync(path.join(root, "code.txt"), "changed\n");
-    expect(runVerify(verify).status).toBe("blocked");
+    expect((await runVerify(verify)).status).toBe("blocked");
     expect(loadContextState(contextStatePath)).not.toHaveProperty("verify");
     expect(loadEvidenceFile(taskPath).verification?.status).toBe("blocked");
 
@@ -129,17 +130,6 @@ describe("P3 check, review, and verify chain", () => {
     expect(loadContextState(contextStatePath)).toMatchObject({ phase: "implementation" });
     expect(loadContextState(contextStatePath)).not.toHaveProperty("verify");
     expect(loadEvidenceFile(taskPath).verification).toBeNull();
-  });
-
-  it("does not run a review command when check evidence is missing", () => {
-    root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-p3-missing-"));
-    process.chdir(root);
-    const task = ".bscf/tasks/12-19-p3";
-    const taskPath = path.join(root, task);
-    fs.mkdirSync(taskPath, { recursive: true });
-    fs.writeFileSync(path.join(taskPath, "task.json"), JSON.stringify({ id: "p3-task" }));
-    fs.writeFileSync(path.join(taskPath, "prd.md"), "# P3\n");
-    expect(() => recordReview({ task, status: "passed" })).toThrow(/evidence/);
   });
 
   it("evaluates policy rules from existing check evidence without rerunning checks", async () => {
@@ -184,8 +174,7 @@ describe("P3 check, review, and verify chain", () => {
     ]);
     const evidence = JSON.parse(
       fs.readFileSync(path.join(taskPath, "evidence.json"), "utf8"),
-    ) as { status: string; evaluation_status: string; evaluations: unknown[] };
-    expect(evidence.status).toBe("passed");
+    ) as { evaluation_status: string; evaluations: unknown[] };
     expect(evidence.evaluation_status).toBe("blocked");
     expect(evidence.evaluations).toHaveLength(2);
   });
@@ -226,20 +215,14 @@ describe("P3 check, review, and verify chain", () => {
       task,
       command: [JSON.stringify([process.execPath, "-e", "process.exit(0)"])],
     });
-    expect(recordReview({ task, status: "passed", scope: "full" }).status).toBe("passed");
     expect(runEvaluate({ task }).status).toBe("blocked");
-    expect(runVerify({ task, acceptance }).status).toBe("blocked");
+    expect((await runVerify({ task, acceptance })).status).toBe("blocked");
 
     const aiResult = path.join(os.tmpdir(), `bscf-ai-result-${Date.now()}.json`);
     fs.writeFileSync(aiResult, JSON.stringify({ "backend-comments": { status: "passed" } }));
-    const verifiedAfterPolicy = (() => {
-      try {
-        expect(runEvaluate({ task, aiResult }).status).toBe("passed");
-        return runVerify({ task, acceptance });
-      } finally {
-        fs.rmSync(aiResult, { force: true });
-      }
-    })();
+    expect(runEvaluate({ task, aiResult }).status).toBe("passed");
+    const verifiedAfterPolicy = await runVerify({ task, acceptance });
+    fs.rmSync(aiResult, { force: true });
     expect(verifiedAfterPolicy.status).toBe("passed");
   });
 });

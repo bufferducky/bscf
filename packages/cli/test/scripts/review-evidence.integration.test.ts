@@ -119,7 +119,7 @@ describe("task review evidence", () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
-  it("preserves CLI evidence and delegates ContextDB verification even after a Python pass", () => {
+  it("keeps Python report evidence outside the CLI delivery evidence", () => {
     const metadata = path.join(project, task, "task.json");
     fs.writeFileSync(
       metadata,
@@ -133,33 +133,15 @@ describe("task review evidence", () => {
       "contextdb:\n  knowledge_base: team-specs\n",
     );
     const file = path.join(project, task, "evidence.json");
-    const evidence = JSON.stringify({
-      current_run: "check-old",
-      evaluation_status: "blocked",
-      evaluations: [{ rule_id: "backend-comments", status: "failed" }],
-      gate: { status: "blocked" },
-    });
+    const evidence = JSON.stringify({ delivery: "owned by bscf verify" });
     fs.writeFileSync(file, evidence);
     capture("supplement");
-    writeReport("supplement");
+    const report = writeReport("supplement");
     checkExit(record("supplement"), 0);
     expect(fs.readFileSync(file, "utf8")).toBe(evidence);
-    fs.writeFileSync(path.join(tmp, "bscf"), '#!/bin/sh\necho "$@"\nexit 2\n', {
-      mode: 0o755,
-    });
-    const result = spawnSync(
-      python,
-      [".bscf/scripts/review_evidence.py", "verify", "--task", task],
-      {
-        cwd: project,
-        encoding: "utf8",
-        env: { ...process.env, PATH: tmp + path.delimiter + process.env.PATH },
-      },
-    );
-    checkExit(result, 1);
-    expect(result.stdout).toContain("verify --task");
-    expect(result.stdout).toContain("acceptance.json");
-    expect(result.stderr).toContain("CLI verification blocked");
+    const result = run("verify", "--repo", project);
+    checkExit(result, 0);
+    expect(result.stdout).toContain(report);
   }, 30_000);
 
   it("verifies a full review of two repositories and detects new files and scope changes", () => {

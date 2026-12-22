@@ -162,7 +162,6 @@ export async function runCheck(
   const evidence = {
     schema_version: 1,
     task_id: taskId,
-    status,
     current_run: run,
     input_digest: inputDigest,
     contextdb: {
@@ -181,9 +180,7 @@ export async function runCheck(
     warnings,
     evaluation_status: null,
     evaluations: [],
-    review: null,
     verification: null,
-    gate: null,
   };
   const binding = contextBinding
     ? policyBinding(evidence, state?.policy.binding)

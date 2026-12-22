@@ -153,9 +153,7 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
   const paths = evidencePaths(taskDir);
   writeJsonAtomic(paths.evidence, {
     ...evidence,
-    ...(contextBinding ? { status: checkStatus, review: null } : {}),
     verification: null,
-    gate: null,
     evaluation_status: summary.status,
     evaluations: summary.records,
   });

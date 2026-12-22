@@ -37,7 +37,7 @@ export interface EvaluationResultInput {
  * 按统一的规则契约聚合 check 证据和已提供的验证器结果，并为缺少结果的规则保留 unknown。
  *
  * 编排器只消费调用方传入的结果，不执行命令或直接调用模型，也不改变现有
- * evidence.status。不同验证方式最终都复用同一条记录格式与门禁摘要。
+ * evidence.tests 和 evidence.plugins。不同验证方式最终都复用同一条记录格式与门禁摘要。
  */
 export function evaluatePolicy(input: EvaluationInput): EvaluationSummary {
   const policy = validatePolicyBundleForUse(input.policy, input.now);

@@ -1,13 +1,14 @@
 import fs from "node:fs";
 import path from "node:path";
 import {
+  digestJson,
   evidenceStatusForChecks,
   writeJsonAtomic,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
 import { requirePolicyEvaluation } from "../utils/context-policy.js";
 import { resolveContextBinding } from "../utils/context-binding.js";
-import { resolveTaskDir } from "./context.js";
+import { checkContext, resolveTaskDir, syncContext } from "./context.js";
 import {
   buildEvidenceInput,
   evidenceInputDigest,
@@ -23,7 +24,28 @@ import {
 export interface VerifyCommandOptions {
   task?: string;
   acceptance?: string;
+  manifest?: string;
   json?: boolean;
+}
+
+export interface VerifyResult {
+  task: string;
+  status: "passed" | "blocked";
+  errors: string[];
+  warnings: string[];
+  input_digest: string | null;
+  recovery: VerificationRecovery;
+}
+
+export interface VerificationRecovery {
+  attempted: boolean;
+  trigger: "context_stale_recovery" | null;
+  old_digest: string | null;
+  new_digest: string | null;
+  old_snapshot_id: string | null;
+  new_snapshot_id: string | null;
+  result: "not_needed" | "passed" | "failed";
+  error: string | null;
 }
 
 export function registerVerifyCommand(program: Command): void {
@@ -37,10 +59,14 @@ export function registerVerifyCommand(program: Command): void {
       "--acceptance <file>",
       "JSON acceptance mapping with items [{id,status,evidence}]",
     )
+    .option(
+      "--manifest <file>",
+      "ContextDB manifest used for one stale-cache recovery sync",
+    )
     .option("--json", "Output machine-readable JSON")
-    .action((options: VerifyCommandOptions) => {
+    .action(async (options: VerifyCommandOptions) => {
       try {
-        const result = runVerify(options);
+        const result = await runVerify(options);
         if (options.json) console.log(JSON.stringify(result, null, 2));
         else console.log(`Verify ${result.status}: ${result.task}`);
         if (result.status !== "passed") process.exitCode = 2;
@@ -53,13 +79,9 @@ export function registerVerifyCommand(program: Command): void {
     });
 }
 
-export function runVerify(options: VerifyCommandOptions): {
-  task: string;
-  status: "passed" | "blocked";
-  errors: string[];
-  warnings: string[];
-  input_digest: string | null;
-} {
+export async function runVerify(
+  options: VerifyCommandOptions,
+): Promise<VerifyResult> {
   const root = process.cwd();
   const taskDir = resolveTaskDir(root, options.task);
   const paths = evidencePaths(taskDir);
@@ -67,6 +89,7 @@ export function runVerify(options: VerifyCommandOptions): {
   const evidence = loadEvidenceFile(taskDir);
   const errors: string[] = [];
   const warnings: string[] = [];
+  const recovery = await recoverStaleContext(root, taskDir, options, errors);
   const task = JSON.parse(fs.readFileSync(paths.task, "utf8")) as {
     id?: unknown;
   };
@@ -81,9 +104,6 @@ export function runVerify(options: VerifyCommandOptions): {
   const inputDigest = evidenceInputDigest(input);
   if (evidence.input_digest !== inputDigest)
     errors.push("check evidence is stale, run bscf check again");
-  // A previous failed verification can mark the aggregate evidence blocked.
-  // Reuse the durable check results after a fresh policy evaluation instead of
-  // requiring a duplicate check when every test and plugin still passed.
   const checkStatus = evidenceStatusForChecks(evidence.tests, evidence.plugins);
   if (checkStatus !== "passed") errors.push("check chain did not pass");
   if (evidence.tests.some((test) => test.status !== "passed"))
@@ -91,16 +111,6 @@ export function runVerify(options: VerifyCommandOptions): {
   if (evidence.plugins.some((plugin) => plugin.status !== "passed"))
     errors.push("a check plugin is not passed");
   validatePolicyEvaluations(taskDir, evidence, errors);
-  if (evidence.review?.status !== "passed" || evidence.review?.scope !== "full")
-    errors.push("a full passed review is required");
-  if (evidence.review && evidence.review.input_digest !== inputDigest)
-    errors.push("review evidence is stale, run bscf review again");
-  if (
-    evidence.review &&
-    (evidence.review.blocking_issues !== 0 ||
-      evidence.review.validation_gaps !== 0)
-  )
-    errors.push("review has blockers or validation gaps");
   for (const warning of evidence.warnings) {
     if (warning.status === "open")
       errors.push(`WARN is still open: ${warning.id}`);
@@ -111,13 +121,12 @@ export function runVerify(options: VerifyCommandOptions): {
   const status = errors.length === 0 ? "passed" : "blocked";
   writeJsonAtomic(paths.evidence, {
     ...evidence,
-    status,
-    gate: null,
     verification: {
       status,
       input_digest: inputDigest,
       errors,
       warnings,
+      recovery,
       verified_at: new Date().toISOString(),
     },
   });
@@ -127,7 +136,69 @@ export function runVerify(options: VerifyCommandOptions): {
     errors,
     warnings,
     input_digest: inputDigest,
+    recovery,
   };
+}
+
+async function recoverStaleContext(
+  root: string,
+  taskDir: string,
+  options: VerifyCommandOptions,
+  errors: string[],
+): Promise<VerificationRecovery> {
+  const before = checkContext({ task: taskDir });
+  const hasContextRequirement =
+    Boolean(resolveContextBinding(root)) || before.entries.length > 0;
+  const recovery: VerificationRecovery = {
+    attempted: false,
+    trigger: null,
+    old_digest: digestPins(before),
+    new_digest: digestPins(before),
+    old_snapshot_id: before.current_snapshot_id,
+    new_snapshot_id: before.current_snapshot_id,
+    result: "not_needed",
+    error: null,
+  };
+
+  let freshness = before;
+  if (freshness.status === "stale") {
+    recovery.attempted = true;
+    recovery.trigger = "context_stale_recovery";
+    try {
+      await syncContext({ task: taskDir, manifest: options.manifest });
+      freshness = checkContext({ task: taskDir });
+      recovery.new_digest = digestPins(freshness);
+      recovery.new_snapshot_id = freshness.current_snapshot_id;
+      recovery.result = freshness.status === "current" ? "passed" : "failed";
+      if (freshness.status !== "current") {
+        errors.push(
+          `ContextDB cache remains ${freshness.status} after stale recovery`,
+        );
+      }
+    } catch (error) {
+      recovery.result = "failed";
+      recovery.error = error instanceof Error ? error.message : String(error);
+      errors.push("ContextDB stale recovery failed");
+    }
+  }
+
+  if (
+    hasContextRequirement &&
+    (freshness.status === "missing" || freshness.status === "unknown")
+  ) {
+    errors.push(`ContextDB cache is ${freshness.status}`);
+  }
+  return recovery;
+}
+
+function digestPins(status: ReturnType<typeof checkContext>): string | null {
+  if (status.entries.length === 0) return null;
+  const values = Object.fromEntries(
+    status.entries
+      .sort((left, right) => left.key.localeCompare(right.key))
+      .map((entry) => [entry.key, entry.digest]),
+  );
+  return digestJson(values);
 }
 
 function validatePolicyEvaluations(

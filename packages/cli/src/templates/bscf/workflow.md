@@ -86,14 +86,13 @@ python3 ./.bscf/scripts/task.py create-pr [name] [--dry-run]
 
 BSCF is the only active workflow entry. ContextDB supplies the current policy
 and task evidence. `bscf check` runs project commands and trusted plugins,
-`bscf evaluate` aggregates those results into `EvaluationRecord` values,
-`bscf review` records the review judgment, and `bscf verify` or `bscf gate
-verify` enforces evidence freshness and PRD acceptance before delivery.
+`bscf evaluate` aggregates those results into `EvaluationRecord` values, and
+`bscf verify` enforces evidence freshness and PRD acceptance before delivery.
 
 Task lifecycle state comes from `task.json.status`. The ContextDB sidecar keeps
 policy bindings, repository baselines, scopes and locks. Its `phase` is a
-progress hint only and is not a delivery verdict. Check, evaluation, review and
-verification results are authoritative in `evidence.json`. Required unknown or
+progress hint only and is not a delivery verdict. Check and evaluation evidence
+feed the single verification result in `evidence.json`. Required unknown or
 failed rules block delivery, while optional warnings follow the policy's
 warning handling.
 
@@ -256,8 +255,8 @@ Tools: `bscf-implement` / `bscf-research` are sub-agent types only (Task/Agent t
 Flow: `bscf-implement` -> `bscf-check` -> `bscf-update-spec` -> commit (Phase 3.4) -> `/bscf:finish-work`.
 Main-session default: dispatch implement/check sub-agents. Sub-agent self-exemption: if already running as `bscf-implement`, do NOT spawn another `bscf-implement` or `bscf-check`; if already running as `bscf-check`, do NOT spawn another `bscf-check` or `bscf-implement`. Dispatch is main session only.
 Dispatch prompt starts with `Active task: <task path from task.py current>`. Read context: jsonl entries -> `prd.md` -> `design.md if present` -> `implement.md if present`.
-For work with a ContextDB binding, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned ContextDB text using the current `entries[].file` paths from `bscf context check --task <task-dir> --json`. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
-Record and verify final review evidence before Phase 3.4 manual commit handoff.
+For work with a ContextDB binding, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned ContextDB text using the current `entries[].file` paths from `bscf context check --task <task-dir> --json`. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → verify.
+Record the final verification result before Phase 3.4 manual commit handoff.
 [/workflow-state:in_progress]
 
 <!-- Per-turn breadcrumb: shown while status='in_progress' when
@@ -269,8 +268,8 @@ Record and verify final review evidence before Phase 3.4 manual commit handoff.
 Flow: `bscf-before-dev` -> edit -> `bscf-check` -> validation -> `bscf-update-spec` -> commit (Phase 3.4) -> `/bscf:finish-work`.
 Do not dispatch implement/check sub-agents in inline mode.
 Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, plus relevant spec/research loaded by skills.
-For work with a ContextDB binding, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned ContextDB text using the current `entries[].file` paths from `bscf context check --task <task-dir> --json`. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → full review → verify.
-Record and verify final review evidence before Phase 3.4 manual commit handoff.
+For work with a ContextDB binding, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned ContextDB text using the current `entries[].file` paths from `bscf context check --task <task-dir> --json`. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → verify.
+Record the final verification result before Phase 3.4 manual commit handoff.
 [/workflow-state:in_progress-inline]
 
 ### Phase 3: Finish
@@ -601,13 +600,11 @@ If issues are found → fix → re-check, until green.
 
 **Final pass (before Phase 3.4 commit)**: the last 2.2 of a task must run full-scope, not just on the latest implement chunk. List all affected packages with `python3 ./.bscf/scripts/get_context.py --mode packages`, then load the applicable quality rules from the bound ContextDB documents for ContextDB-bound tasks, or from the local spec index for projects using local specs. This catches cross-layer / multi-package issues a mid-iteration local 2.2 cannot.
 
-**Review evidence**
+**Optional review report**
 
-The main session owns the final evidence for the task. Confirm each repository
-and its task baseline, and identify the project rules used for review. Use the
-task returned by `task.py current --source`, or the task explicitly assigned.
-Capture evidence before running the final checks. After a repair, use a new run
-ID and repeat the applicable checks.
+人工复核报告只保存在任务的 `validation/code-review/` 目录，不参与最终门禁。
+需要报告时，先冻结输入，再写入 report.md 和报告元数据。报告工具不会改写
+`evidence.json`，也不会调用 CLI verify。
 
 ```bash
 python3 ./.bscf/scripts/review_evidence.py capture --task "<task-path>" --run "<unique-id>" --gate "<project-relative-rule>"
@@ -637,30 +634,23 @@ unavailable. Create their run directory and report first. The result updates
 `latest.json` only after the run result has been written. Keep older reports
 as history.
 
-For tasks with a ContextDB binding, Python captures and reports are supplemental. Record the
-actual CLI review after evaluation, using `--status blocked` for blocked or read-only work.
-Use `--status passed --scope full` only with no blockers or gaps. Map every approved
-PRD ID exactly once in `<task-path>/acceptance.json` with status and evidence.
-Only CLI verification can authorize reuse, resumption into 3.3 or handoff in 3.4.
-Rerun verify on resume and before handoff. Any failure returns to 2.2.
+The mandatory delivery chain is:
 
 ```bash
-bscf review --task "<task-path>" --status passed --scope full --report "<report-path>"
+bscf check --task "<task-path>"
+bscf evaluate --task "<task-path>"
 bscf verify --task "<task-path>" --acceptance "<task-path>/acceptance.json" --json
 ```
 
-For standalone Python reviews in other projects, confirm the current
-repository list and recheck the evidence:
+The Python report verifier only checks report files:
 
 ```bash
 python3 ./.bscf/scripts/review_evidence.py verify --task "<task-path>" --repo "<repo-path>"
 ```
 
-Repeat `--repo` for all relevant repositories. Only a current full pass can
-be reused. A failed check, stale inputs, new repository, or unsupported marker
-returns to 2.2. Reports stay readable after a task or repo moves, and a fresh
-capture is required to reuse the result from the new location. The fingerprint
-establishes freshness. The report establishes what was actually reviewed.
+Repeat `--repo` for all relevant repositories. A failed report check does not
+replace the CLI verification result. Rerun `bscf verify` on resume and before
+handoff. Any verification failure returns to 2.2.
 
 #### 2.3 Rollback `[on demand]`
 

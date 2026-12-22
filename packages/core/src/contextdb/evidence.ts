@@ -14,8 +14,8 @@ export interface EvidenceInput {
 }
 
 /**
- * Build the single digest shared by check, review, and verify. Keeping the
- * input shape explicit prevents a reviewer from validating a result produced
+ * Build the single digest shared by check, evaluate, and verify. Keeping the
+ * input shape explicit prevents verification from accepting a result produced
  * before a policy, receipt, or code snapshot change.
  */
 export function digestEvidenceInput(input: EvidenceInput): string {

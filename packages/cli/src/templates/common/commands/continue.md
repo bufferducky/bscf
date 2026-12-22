@@ -44,11 +44,10 @@ For a ContextDB-bound task, only a successful
 `bscf verify --task "<task-path>" --acceptance "<task-path>/acceptance.json" --json`
 allows reuse and handoff. A Python report alone cannot authorize handoff.
 Return to **2.2** on any failure, including missing or incomplete acceptance IDs.
-For other projects using standalone Python reviews, list the current task's repositories and run
+Optional Python reports can be checked with
 `{{PYTHON_CMD}} ./.bscf/scripts/review_evidence.py verify --task "<task-path>" --repo "<repo-path>"`.
-Repeat `--repo` for each affected repository. A missing, older-format,
-incremental, blocked, read-only, or stale result returns to **2.2**. Reconfirm
-task ownership and scope even when evidence is current.
+Repeat `--repo` for each affected repository. A report result does not replace
+the CLI verification result.
 
 Phase rules (full detail in `.bscf/workflow.md`):
 

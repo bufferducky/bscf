@@ -6,7 +6,6 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runCheck } from "../../src/commands/check.js";
 import { syncContext } from "../../src/commands/context.js";
 import { runEvaluate } from "../../src/commands/evaluate.js";
-import { recordReview } from "../../src/commands/review.js";
 import { runVerify } from "../../src/commands/verify.js";
 import { loadContextState } from "../../src/utils/context-state.js";
 
@@ -110,7 +109,7 @@ if (args[1] === "documents-list") {
     });
   });
 
-  it("uses the same binding for check, evaluate, review, and verify", async () => {
+  it("uses the same binding for check, evaluate, and verify", async () => {
     fs.writeFileSync(
       path.join(root, "docs.json"),
       JSON.stringify({ policy: policyDocument("team-backend", "backend-comments") }),
@@ -137,8 +136,7 @@ if (args[1] === "documents-list") {
     );
     try {
       expect(runEvaluate({ task, aiResult }).status).toBe("passed");
-      expect(recordReview({ task, status: "passed", scope: "full" }).status).toBe("passed");
-      expect(runVerify({ task, acceptance: "acceptance.json" }).status).toBe("passed");
+      expect((await runVerify({ task, acceptance: "acceptance.json" })).status).toBe("passed");
     } finally {
       fs.rmSync(aiResult, { force: true });
     }
