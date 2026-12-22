@@ -90,11 +90,12 @@ and task evidence. `bscf check` runs project commands and trusted plugins,
 `bscf review` records the review judgment, and `bscf verify` or `bscf gate
 verify` enforces evidence freshness and PRD acceptance before delivery.
 
-Task lifecycle state is mirrored in the ContextDB sidecar. A task in
-`planning` uses `flow-state.phase=planning`. A task in `in_progress` uses
-`flow-state.phase=implementation`. Review and final verification use
-`review` and `verify`. Required unknown or failed rules block delivery, while
-optional warnings follow the policy's warning handling.
+Task lifecycle state comes from `task.json.status`. The ContextDB sidecar keeps
+policy bindings, repository baselines, scopes and locks. Its `phase` is a
+progress hint only and is not a delivery verdict. Check, evaluation, review and
+verification results are authoritative in `evidence.json`. Required unknown or
+failed rules block delivery, while optional warnings follow the policy's
+warning handling.
 
 Records every AI session for cross-session tracking under `.bscf/workspace/<developer>/`.
 

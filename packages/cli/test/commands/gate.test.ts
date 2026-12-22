@@ -9,8 +9,8 @@ import { recordReview } from "../../src/commands/review.js";
 import { syncContext } from "../../src/commands/context.js";
 import {
   getTaskContextPaths,
-  loadFlowState,
-} from "../../src/utils/contextdb-state.js";
+  loadContextState,
+} from "../../src/utils/context-state.js";
 import { loadEvidenceFile } from "../../src/utils/evidence.js";
 
 describe("explicit gate", () => {
@@ -65,10 +65,7 @@ describe("explicit gate", () => {
     const evidence = loadEvidenceFile(taskDir);
     expect(evidence.gate?.status).toBe("passed");
     expect(evidence.verification?.status).toBe("passed");
-    expect(loadFlowState(paths.flowState)?.verify).toEqual({
-      status: "passed",
-      snapshot: evidence.snapshot,
-    });
+    expect(loadContextState(paths.contextState)).not.toHaveProperty("verify");
 
     fs.unlinkSync(paths.pins);
     const blocked = await runGate({ task, acceptance });
@@ -76,10 +73,7 @@ describe("explicit gate", () => {
       status: "blocked",
       errors: ["ContextDB cache is missing"],
     });
-    expect(loadFlowState(paths.flowState)?.verify).toEqual({
-      status: "blocked",
-      snapshot: null,
-    });
+    expect(loadContextState(paths.contextState)).not.toHaveProperty("verify");
     expect(loadEvidenceFile(taskDir)).toMatchObject({
       status: "blocked",
       gate: { status: "blocked" },

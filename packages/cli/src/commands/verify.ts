@@ -18,10 +18,9 @@ import {
   readTaskJson,
 } from "../utils/evidence.js";
 import {
-  loadFlowState,
-  PENDING_VERIFICATION,
-  updateFlowProgress,
-} from "../utils/contextdb-state.js";
+  loadContextState,
+  updateContextPhase,
+} from "../utils/context-state.js";
 
 export interface VerifyCommandOptions {
   task?: string;
@@ -66,10 +65,7 @@ export function runVerify(options: VerifyCommandOptions): {
   const root = process.cwd();
   const taskDir = resolveTaskDir(root, options.task);
   const paths = evidencePaths(taskDir);
-  updateFlowProgress(paths.flowState, {
-    phase: "verify",
-    verify: PENDING_VERIFICATION,
-  });
+  updateContextPhase(paths.contextState, { phase: "verify" });
   const evidence = loadEvidenceFile(taskDir);
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -127,9 +123,6 @@ export function runVerify(options: VerifyCommandOptions): {
       verified_at: new Date().toISOString(),
     },
   });
-  updateFlowProgress(paths.flowState, {
-    verify: { status, snapshot: input.snapshot },
-  });
   return {
     task: path.relative(root, taskDir).split(path.sep).join("/"),
     status,
@@ -144,7 +137,7 @@ function validatePolicyEvaluations(
   evidence: ReturnType<typeof loadEvidenceFile>,
   errors: string[],
 ): void {
-  const state = loadFlowState(evidencePaths(taskDir).flowState);
+  const state = loadContextState(evidencePaths(taskDir).contextState);
   const rules = state?.policy.rules;
   if (isSupplyTask(process.cwd(), taskDir)) {
     try {

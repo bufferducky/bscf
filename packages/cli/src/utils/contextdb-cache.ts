@@ -19,7 +19,7 @@ import {
   loadPins,
   type ContextDbPin,
   type KnowledgeCachePinsDocument,
-} from "./contextdb-state.js";
+} from "./context-state.js";
 
 export interface ContextDbCacheDocument {
   kb_id: string;

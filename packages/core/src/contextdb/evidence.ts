@@ -4,7 +4,7 @@ import type { EvidenceIndex, EvidenceStatus } from "./schema.js";
 export interface EvidenceInput {
   task: Record<string, unknown>;
   artifacts: Record<string, string | null>;
-  flow_state: unknown;
+  context_state: unknown;
   receipts: unknown;
   pins: unknown;
   snapshot: string;

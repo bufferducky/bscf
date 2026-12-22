@@ -69,7 +69,7 @@ function isManagedEvidencePath(relative: string): boolean {
   return (
     /^\.bscf\/tasks\/[^/]+\/acceptance\.json$/u.test(normalized) ||
     normalized.includes("/evidence.json") ||
-    normalized.includes("/flow-state.json") ||
+    normalized.includes("/context-state.json") ||
     normalized.includes("/knowledge-receipts.json") ||
     normalized.includes("/knowledge-cache/") ||
     normalized.includes("/validation/code-review/")

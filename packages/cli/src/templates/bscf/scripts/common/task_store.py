@@ -51,7 +51,7 @@ from .paths import (
     DIR_TASKS,
     DIR_WORKFLOW,
     FILE_TASK_JSON,
-    FILE_FLOW_STATE,
+    FILE_CONTEXT_STATE,
     FILE_KNOWLEDGE_RECEIPTS,
     FILE_EVIDENCE,
     FILE_KNOWLEDGE_CACHE_PINS,
@@ -137,28 +137,22 @@ def ensure_supply_policy(repo_root: Path, task_dir: Path) -> bool:
         return False
 
 
-def sync_flow_state_phase(task_dir: Path, phase: str) -> bool:
-    """Mirror the task lifecycle phase into its ContextDB sidecar.
-
-    Older sidecars may omit the implementation phase, but they remain valid
-    when their existing phase is one of the known lifecycle values. A malformed
-    phase is reported to the caller so task transitions cannot silently leave
-    the task and sidecar inconsistent.
-    """
-    flow_path = task_dir / FILE_FLOW_STATE
-    if not flow_path.exists():
+def sync_context_state_phase(task_dir: Path, phase: str) -> bool:
+    """Mirror the task lifecycle phase into its ContextDB sidecar."""
+    context_path = task_dir / FILE_CONTEXT_STATE
+    if not context_path.exists():
         return True
-    data, reason = read_json_checked(flow_path)
+    data, reason = read_json_checked(context_path)
     if data is None:
-        problem, hint = describe_json_read_failure(flow_path, reason)
-        print(colored(f"Warning: {problem}; flow state not updated.", Colors.YELLOW), file=sys.stderr)
+        problem, hint = describe_json_read_failure(context_path, reason)
+        print(colored(f"Warning: {problem}; context state not updated.", Colors.YELLOW), file=sys.stderr)
         print(hint, file=sys.stderr)
         return False
     current = data.get("phase")
     if current not in {"planning", "implementation", "review", "verify"}:
         print(
             colored(
-                f"Warning: unknown flow state phase {current!r}; flow state not updated.",
+                f"Warning: unknown context state phase {current!r}; context state not updated.",
                 Colors.YELLOW,
             ),
             file=sys.stderr,
@@ -167,8 +161,8 @@ def sync_flow_state_phase(task_dir: Path, phase: str) -> bool:
     if current == phase:
         return True
     data["phase"] = phase
-    if not write_json(flow_path, data):
-        print(colored(f"Warning: Failed to write {flow_path}; flow state unchanged.", Colors.YELLOW), file=sys.stderr)
+    if not write_json(context_path, data):
+        print(colored(f"Warning: Failed to write {context_path}; context state unchanged.", Colors.YELLOW), file=sys.stderr)
         return False
     return True
 
@@ -215,7 +209,7 @@ def _initialize_contextdb_state(task_dir: Path, task_id: str) -> bool:
     try:
         context_dir.mkdir(parents=True, exist_ok=True)
         sidecars = {
-            task_dir / FILE_FLOW_STATE: {
+            task_dir / FILE_CONTEXT_STATE: {
                 "schema_version": 1,
                 "task_id": task_id,
                 "phase": "planning",
@@ -228,7 +222,6 @@ def _initialize_contextdb_state(task_dir: Path, task_id: str) -> bool:
                 },
                 "planning": {"receipt": zero, "artifact_digest": zero},
                 "review": {"snapshot": zero, "receipt": zero},
-                "verify": {"status": "pending", "snapshot": None},
                 "offline": {"cache_only": False, "reason": None},
             },
             task_dir / FILE_KNOWLEDGE_RECEIPTS: {
@@ -1502,10 +1495,10 @@ def cmd_archive(args: argparse.Namespace) -> int:
                 )
                 return 1
 
-            if not sync_flow_state_phase(task_dir, "verify"):
+            if not sync_context_state_phase(task_dir, "verify"):
                 print(
                     f"Not archived: {_repo_relative_path(task_dir, repo_root)} is unchanged because "
-                    "its ContextDB flow state could not be synchronized.",
+                    "its ContextDB context state could not be synchronized.",
                     file=sys.stderr,
                 )
                 return 1

@@ -10,7 +10,7 @@ import {
   writeJsonAtomic,
   type EvaluationSummary,
   type EvaluationResultInput,
-  type FlowState,
+  type ContextState,
   type PolicyBundle,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
@@ -27,11 +27,7 @@ import {
   evidencePaths,
   loadEvidenceFile,
 } from "../utils/evidence.js";
-import {
-  loadFlowState,
-  PENDING_VERIFICATION,
-  updateFlowProgress,
-} from "../utils/contextdb-state.js";
+import { loadContextState } from "../utils/context-state.js";
 import { resolveTaskRepositories } from "../utils/workspace-repositories.js";
 import { runBuiltinEvaluation } from "../utils/evaluation-scanners.js";
 
@@ -58,7 +54,7 @@ export function registerEvaluateCommand(program: Command): void {
     .option("--task <dir>", "Task directory, relative to the project root")
     .option(
       "--policy <file>",
-      "Policy bundle JSON or Markdown policy document. Defaults to task flow-state metadata",
+      "Policy bundle JSON or Markdown policy document. Defaults to task context-state metadata",
     )
     .option(
       "--ai-result <file>",
@@ -88,7 +84,7 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
   const root = process.cwd();
   const taskDir = resolveTaskDir(root, options.task);
   const evidence = loadEvidenceFile(taskDir);
-  const state = loadFlowState(evidencePaths(taskDir).flowState);
+  const state = loadContextState(evidencePaths(taskDir).contextState);
   const supply = isSupplyTask(root, taskDir);
   const policy = supply
     ? requireSupplyPolicy(root, taskDir)
@@ -160,8 +156,6 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
     trusted_plugin_digests: trustedPlugins.digests,
   });
   const paths = evidencePaths(taskDir);
-  if (state)
-    updateFlowProgress(paths.flowState, { verify: PENDING_VERIFICATION });
   writeJsonAtomic(paths.evidence, {
     ...evidence,
     ...(supply ? { status: checkStatus, review: null } : {}),
@@ -297,7 +291,7 @@ function asObject(input: unknown, label: string): Record<string, unknown> {
 
 function loadPolicy(
   root: string,
-  state: FlowState | null,
+  state: ContextState | null,
   policyPath?: string,
 ): PolicyBundle {
   if (policyPath) {

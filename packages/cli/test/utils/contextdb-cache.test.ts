@@ -14,7 +14,7 @@ import {
   readCachedDocument,
   writeCacheIndex,
 } from "../../src/utils/contextdb-cache.js";
-import { createInitialPins } from "../../src/utils/contextdb-state.js";
+import { createInitialPins } from "../../src/utils/context-state.js";
 
 describe("ContextDB cache", () => {
   let root: string | undefined;

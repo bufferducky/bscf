@@ -53,17 +53,17 @@ def _active_lock_owner(workspace_root: Path, repo_id: str, task_id: str) -> str 
         if not candidate.is_dir() or candidate.name == "archive":
             continue
         task_file = candidate / "task.json"
-        flow_file = candidate / "flow-state.json"
-        if not task_file.is_file() or not flow_file.is_file():
+        context_file = candidate / "context-state.json"
+        if not task_file.is_file() or not context_file.is_file():
             continue
         try:
             task = json.loads(task_file.read_text(encoding="utf-8"))
-            flow = json.loads(flow_file.read_text(encoding="utf-8"))
+            context_state = json.loads(context_file.read_text(encoding="utf-8"))
         except (OSError, ValueError, TypeError):
             continue
         if task.get("status") not in {"planning", "in_progress"} or task.get("id") == task_id:
             continue
-        lock = flow.get("repositories", {}).get(repo_id, {}).get("lock", {})
+        lock = context_state.get("repositories", {}).get(repo_id, {}).get("lock", {})
         owner = lock.get("owner") if isinstance(lock, dict) else None
         if isinstance(owner, str) and owner and owner != task_id:
             return owner
@@ -73,13 +73,13 @@ def _active_lock_owner(workspace_root: Path, repo_id: str, task_id: str) -> str 
 def initialize_task_repositories(task_dir: Path, workspace_root: Path) -> None:
     """Freeze one baseline per declared task repository on task start."""
     task_path = task_dir / "task.json"
-    flow_path = task_dir / "flow-state.json"
-    if not task_path.is_file() or not flow_path.is_file():
+    context_path = task_dir / "context-state.json"
+    if not task_path.is_file() or not context_path.is_file():
         return
     task = json.loads(task_path.read_text(encoding="utf-8"))
-    flow = json.loads(flow_path.read_text(encoding="utf-8"))
+    context_state = json.loads(context_path.read_text(encoding="utf-8"))
     task_id = str(task.get("id") or task_dir.name)
-    repositories = flow.setdefault("repositories", {})
+    repositories = context_state.setdefault("repositories", {})
     for item in _task_repositories(workspace_root, task):
         repo_id = item["id"]
         owner = _active_lock_owner(workspace_root, repo_id, task_id)
@@ -105,4 +105,4 @@ def initialize_task_repositories(task_dir: Path, workspace_root: Path) -> None:
             "owner": task_id,
             "lease_until": (datetime.now(timezone.utc) + timedelta(hours=24)).isoformat(),
         }
-    flow_path.write_text(json.dumps(flow, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    context_path.write_text(json.dumps(context_state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")

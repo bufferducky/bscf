@@ -22,10 +22,9 @@ import {
   ensureTaskRepositories,
   loadKnowledgeReceiptsFile,
   loadPins,
-  loadFlowState,
-  PENDING_VERIFICATION,
-  updateFlowProgress,
-} from "../utils/contextdb-state.js";
+  loadContextState,
+  updateContextPhase,
+} from "../utils/context-state.js";
 import { resolveTaskDir } from "./context.js";
 import {
   buildEvidenceInput,
@@ -160,7 +159,7 @@ export async function runCheck(
   const inputDigest = evidenceInputDigest(input);
   const status = evidenceStatusForChecks(tests, pluginResults);
   const receipts = loadKnowledgeReceiptsFile(paths.receipts);
-  const state = loadFlowState(paths.flowState);
+  const state = loadContextState(paths.contextState);
   const pins = loadPins(paths.pins);
   const run = `check-${randomUUID()}`;
   const evidence = {
@@ -190,9 +189,8 @@ export async function runCheck(
     gate: null,
   };
   const binding = supply ? supplyBinding(evidence) : undefined;
-  updateFlowProgress(paths.flowState, {
+  updateContextPhase(paths.contextState, {
     phase: metadata.status === "in_progress" ? "implementation" : undefined,
-    verify: PENDING_VERIFICATION,
   });
   writeJsonAtomic(paths.evidence, evidence);
   return {

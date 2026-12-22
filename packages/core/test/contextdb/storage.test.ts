@@ -18,18 +18,18 @@ describe("ContextDB atomic JSON storage", () => {
   it("creates parent directories and leaves no temporary file", () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-contextdb-"));
     temporaryDirectories.push(directory);
-    const target = path.join(directory, "nested", "flow-state.json");
+    const target = path.join(directory, "nested", "context-state.json");
 
     writeJsonAtomic(target, { z: 1, a: "value" });
 
     expect(readJson(target)).toEqual({ a: "value", z: 1 });
-    expect(fs.readdirSync(path.dirname(target))).toEqual(["flow-state.json"]);
+    expect(fs.readdirSync(path.dirname(target))).toEqual(["context-state.json"]);
   });
 
   it("rejects cyclic data before touching an existing file", () => {
     const directory = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-contextdb-"));
     temporaryDirectories.push(directory);
-    const target = path.join(directory, "flow-state.json");
+    const target = path.join(directory, "context-state.json");
     fs.writeFileSync(target, '{"keep":true}\n', "utf-8");
     const value: Record<string, unknown> = {};
     value.self = value;

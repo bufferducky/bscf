@@ -5,7 +5,9 @@
   "repositories": {
     ".": {
       "base": "abc123",
-      "scope": ["packages/core/src/contextdb"],
+      "scope": [
+        "packages/core/src/contextdb"
+      ],
       "fingerprint": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
     }
   },
@@ -33,10 +35,6 @@
   "review": {
     "snapshot": "4444444444444444444444444444444444444444444444444444444444444444",
     "receipt": "5555555555555555555555555555555555555555555555555555555555555555"
-  },
-  "verify": {
-    "status": "pending",
-    "snapshot": null
   },
   "offline": {
     "cache_only": false,

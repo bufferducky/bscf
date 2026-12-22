@@ -6,7 +6,7 @@ import { describe, expect, it } from "vitest";
 import {
   documentPageSchema,
   evidenceIndexSchema,
-  flowStateSchema,
+  contextStateSchema,
   knowledgeReceiptsSchema,
 } from "../../src/contextdb/index.js";
 
@@ -27,8 +27,8 @@ describe("ContextDB schemas", () => {
     }
   });
 
-  it("parses flow state and evidence fixtures", () => {
-    expect(flowStateSchema.parse(loadFixture("flow-state.json")).task_id).toBe(
+  it("parses context state and evidence fixtures", () => {
+    expect(contextStateSchema.parse(loadFixture("context-state.json")).task_id).toBe(
       "task-demo",
     );
     expect(evidenceIndexSchema.parse(loadFixture("evidence.json")).status).toBe(

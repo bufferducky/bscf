@@ -12,10 +12,10 @@ import { loadCacheIndex, readCachedDocument } from "./contextdb-cache.js";
 import {
   getTaskContextPaths,
   loadKnowledgeReceiptsFile,
-  loadFlowState,
+  loadContextState,
   loadPins,
   ZERO_DIGEST,
-} from "./contextdb-state.js";
+} from "./context-state.js";
 import { readTaskJson } from "./evidence.js";
 
 export const SUPPLY_KB = "gyl-specs";
@@ -158,7 +158,7 @@ export function requireSupplyPolicy(
   taskDir: string,
 ): PolicyBundle {
   const paths = getTaskContextPaths(taskDir);
-  const state = loadFlowState(paths.flowState);
+  const state = loadContextState(paths.contextState);
   const pins = loadPins(paths.pins);
   const scope = supplyScope(root, taskDir);
   const policyId =

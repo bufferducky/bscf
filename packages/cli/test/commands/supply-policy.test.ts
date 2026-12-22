@@ -12,7 +12,7 @@ import {
   gcContextDbCache,
   loadCacheIndex,
 } from "../../src/utils/contextdb-cache.js";
-import { loadFlowState } from "../../src/utils/contextdb-state.js";
+import { loadContextState } from "../../src/utils/context-state.js";
 import { loadEvidenceFile } from "../../src/utils/evidence.js";
 
 const task = ".bscf/tasks/stores";
@@ -283,13 +283,13 @@ if (args[1] === "documents-list") {
   it("rejects missing and duplicate policy before overwriting the last good binding", async () => {
     await expect(runCheck(check)).rejects.toThrow(/supply-backend/);
     await syncContext({ task });
-    const flow = path.join(task, "flow-state.json");
-    const before = fs.readFileSync(flow, "utf8");
+    const contextStatePath = path.join(task, "context-state.json");
+    const before = fs.readFileSync(contextStatePath, "utf8");
     fs.writeFileSync("docs.json", JSON.stringify({ guide: "# ordinary" }));
     await expect(syncContext({ task })).rejects.toThrow(/backend-comments/);
     fs.writeFileSync("docs.json", JSON.stringify({ one: header, two: header }));
     await expect(syncContext({ task })).rejects.toThrow(/duplicate rule/);
-    expect(fs.readFileSync(flow, "utf8")).toBe(before);
+    expect(fs.readFileSync(contextStatePath, "utf8")).toBe(before);
   });
 
   it("blocks empty, unknown and failing rules and invalidates edits to an untracked DTO", async () => {
@@ -389,10 +389,9 @@ if (args[1] === "documents-list") {
     accept("AC01", "AC02");
     expect(runVerify(verify).status).toBe("passed");
     runEvaluate({ task, aiResult });
-    expect(loadFlowState(path.join(task, "flow-state.json"))?.verify).toEqual({
-      status: "pending",
-      snapshot: null,
-    });
+    expect(loadContextState(path.join(task, "context-state.json"))).not.toHaveProperty(
+      "verify",
+    );
     expect(loadEvidenceFile(task)).toMatchObject({
       review: null,
       verification: null,
@@ -406,10 +405,10 @@ if (args[1] === "documents-list") {
     expect(runVerify(verify).errors).toContain(
       "check evidence is stale, run bscf check again",
     );
-    const flow = path.join(task, "flow-state.json");
-    const state = JSON.parse(fs.readFileSync(flow, "utf8"));
+    const contextStatePath = path.join(task, "context-state.json");
+    const state = JSON.parse(fs.readFileSync(contextStatePath, "utf8"));
     state.policy.rules = {};
-    fs.writeFileSync(flow, JSON.stringify(state));
+    fs.writeFileSync(contextStatePath, JSON.stringify(state));
     expect(runVerify(verify).errors).toContainEqual(
       expect.stringContaining("supply-backend"),
     );

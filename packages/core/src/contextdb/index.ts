@@ -21,12 +21,12 @@ export type {
   EvaluationSummary,
   EvaluationSummaryStatus,
   EvaluationVerifier,
-  FlowPolicyState,
-  FlowPolicyRule,
-  FlowState,
+  ContextPolicyState,
+  ContextPolicyRule,
+  ContextState,
   KnowledgeReceiptsDocument,
   PolicyException,
-  RepositoryFlowState,
+  RepositoryContextState,
   Schema,
 } from "./schema.js";
 
@@ -53,7 +53,7 @@ export {
   CONTEXTDB_SCHEMA_VERSION,
   documentPageSchema,
   evidenceIndexSchema,
-  flowStateSchema,
+  contextStateSchema,
   knowledgeReceiptsSchema,
 } from "./schema.js";
 

@@ -4,11 +4,11 @@ import {
   CONTEXTDB_SCHEMA_VERSION,
   digestJson,
   evidenceIndexSchema,
-  flowStateSchema,
+  contextStateSchema,
   knowledgeReceiptsSchema,
   writeJsonAtomic,
   type EvidenceIndex,
-  type FlowState,
+  type ContextState,
   type KnowledgeReceiptsDocument,
   type PolicyBundle,
 } from "@baisui/bscf-core/contextdb";
@@ -21,11 +21,6 @@ import {
 } from "./workspace-repositories.js";
 
 export const ZERO_DIGEST = "0".repeat(64);
-export const PENDING_VERIFICATION = {
-  status: "pending",
-  snapshot: null,
-} as const;
-
 export interface ContextDbPin {
   kb_id: string;
   doc_id: string;
@@ -41,7 +36,7 @@ export interface KnowledgeCachePinsDocument {
 
 export interface TaskContextPaths {
   taskDir: string;
-  flowState: string;
+  contextState: string;
   receipts: string;
   evidence: string;
   pins: string;
@@ -50,7 +45,7 @@ export interface TaskContextPaths {
 export function getTaskContextPaths(taskDir: string): TaskContextPaths {
   return {
     taskDir,
-    flowState: path.join(taskDir, FILE_NAMES.FLOW_STATE),
+    contextState: path.join(taskDir, FILE_NAMES.CONTEXT_STATE),
     receipts: path.join(taskDir, FILE_NAMES.KNOWLEDGE_RECEIPTS),
     evidence: path.join(taskDir, FILE_NAMES.EVIDENCE),
     pins: path.join(
@@ -61,7 +56,7 @@ export function getTaskContextPaths(taskDir: string): TaskContextPaths {
   };
 }
 
-export function createInitialFlowState(taskId: string): FlowState {
+export function createInitialContextState(taskId: string): ContextState {
   return {
     schema_version: CONTEXTDB_SCHEMA_VERSION,
     task_id: taskId,
@@ -75,7 +70,6 @@ export function createInitialFlowState(taskId: string): FlowState {
     },
     planning: { receipt: ZERO_DIGEST, artifact_digest: ZERO_DIGEST },
     review: { snapshot: ZERO_DIGEST, receipt: ZERO_DIGEST },
-    verify: { ...PENDING_VERIFICATION },
     offline: { cache_only: false, reason: null },
   };
 }
@@ -116,7 +110,7 @@ export function initializeTaskContextState(
   fs.mkdirSync(path.join(taskDir, DIR_NAMES.KNOWLEDGE_CACHE), {
     recursive: true,
   });
-  writeIfMissing(paths.flowState, createInitialFlowState(taskId));
+  writeIfMissing(paths.contextState, createInitialContextState(taskId));
   writeIfMissing(paths.receipts, {
     schema_version: CONTEXTDB_SCHEMA_VERSION,
     receipts: [],
@@ -129,11 +123,11 @@ export function initializeTaskContextState(
 export function ensureTaskRepositories(
   taskDir: string,
   workspaceRoot: string,
-): FlowState {
+): ContextState {
   const paths = getTaskContextPaths(taskDir);
-  const current = loadFlowState(paths.flowState);
+  const current = loadContextState(paths.contextState);
   if (!current)
-    throw new Error(`Missing or invalid flow state: ${paths.flowState}`);
+    throw new Error(`Missing or invalid context state: ${paths.contextState}`);
   const task = JSON.parse(
     fs.readFileSync(path.join(taskDir, FILE_NAMES.TASK_JSON), "utf8"),
   ) as { id?: unknown };
@@ -163,13 +157,13 @@ export function ensureTaskRepositories(
       lock: { owner, lease_until: leaseUntil },
     };
   }
-  const next: FlowState = { ...current, repositories: nextRepositories };
-  writeJsonAtomic(paths.flowState, flowStateSchema.parse(next));
+  const next: ContextState = { ...current, repositories: nextRepositories };
+  writeJsonAtomic(paths.contextState, contextStateSchema.parse(next));
   return next;
 }
 
-export function loadFlowState(filePath: string): FlowState | null {
-  return loadOptional(filePath, flowStateSchema.parse);
+export function loadContextState(filePath: string): ContextState | null {
+  return loadOptional(filePath, contextStateSchema.parse);
 }
 
 export function loadKnowledgeReceiptsFile(
@@ -197,60 +191,58 @@ export function updateOfflineState(
   filePath: string,
   cacheOnly: boolean,
   reason: string | null,
-): FlowState {
-  const current = loadFlowState(filePath);
-  if (!current) throw new Error(`Missing or invalid flow state: ${filePath}`);
-  const next: FlowState = {
+): ContextState {
+  const current = loadContextState(filePath);
+  if (!current)
+    throw new Error(`Missing or invalid context state: ${filePath}`);
+  const next: ContextState = {
     ...current,
     offline: { cache_only: cacheOnly, reason },
   };
-  writeJsonAtomic(filePath, flowStateSchema.parse(next));
+  writeJsonAtomic(filePath, contextStateSchema.parse(next));
   return next;
 }
 
-/** Keep phase changes and verification results in one atomic state update. */
-export function updateFlowProgress(
+/** 更新 ContextDB 侧车的展示阶段，不写入交付验证结论。 */
+export function updateContextPhase(
   filePath: string,
-  update: Partial<Pick<FlowState, "phase" | "verify">>,
-): FlowState {
-  const current = loadFlowState(filePath);
-  if (!current) throw new Error(`Missing or invalid flow state: ${filePath}`);
+  update: Partial<Pick<ContextState, "phase">>,
+): ContextState {
+  const current = loadContextState(filePath);
+  if (!current)
+    throw new Error("Missing or invalid context state: " + filePath);
   const phase = update.phase ?? current.phase;
-  const verify = update.verify ?? current.verify;
-  if (
-    current.phase === phase &&
-    current.verify.status === verify.status &&
-    current.verify.snapshot === verify.snapshot
-  )
-    return current;
-  const next: FlowState = { ...current, phase, verify };
-  writeJsonAtomic(filePath, flowStateSchema.parse(next));
+  if (current.phase === phase) return current;
+  const next: ContextState = { ...current, phase };
+  writeJsonAtomic(filePath, contextStateSchema.parse(next));
   return next;
 }
 
-export function updateFlowKnowledge(
+export function updateContextKnowledge(
   filePath: string,
   receiptDigest: string,
   artifactDigest: string,
-): FlowState {
-  const current = loadFlowState(filePath);
-  if (!current) throw new Error(`Missing or invalid flow state: ${filePath}`);
-  const next: FlowState = {
+): ContextState {
+  const current = loadContextState(filePath);
+  if (!current)
+    throw new Error(`Missing or invalid context state: ${filePath}`);
+  const next: ContextState = {
     ...current,
     planning: { receipt: receiptDigest, artifact_digest: artifactDigest },
     offline: { cache_only: false, reason: null },
   };
-  writeJsonAtomic(filePath, flowStateSchema.parse(next));
+  writeJsonAtomic(filePath, contextStateSchema.parse(next));
   return next;
 }
 
-export function updateFlowPolicy(
+export function updateContextPolicy(
   filePath: string,
   bundle: PolicyBundle,
-): FlowState {
-  const current = loadFlowState(filePath);
-  if (!current) throw new Error(`Missing or invalid flow state: ${filePath}`);
-  const next: FlowState = {
+): ContextState {
+  const current = loadContextState(filePath);
+  if (!current)
+    throw new Error(`Missing or invalid context state: ${filePath}`);
+  const next: ContextState = {
     ...current,
     policy: {
       authority: bundle.digest,
@@ -273,7 +265,7 @@ export function updateFlowPolicy(
       exceptions: bundle.exceptions,
     },
   };
-  writeJsonAtomic(filePath, flowStateSchema.parse(next));
+  writeJsonAtomic(filePath, contextStateSchema.parse(next));
   return next;
 }
 

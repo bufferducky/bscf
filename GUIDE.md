@@ -223,7 +223,7 @@ flowchart LR
     A -->|"context sync"| B["项目文档缓存<br/>.bscf/cache/contextdb/"]
     M["本地 JSON 清单"] -->|"context sync"| B
     B --> C["任务缓存引用<br/>knowledge-cache/pins.json"]
-    P["同步到任务的策略<br/>flow-state.json"] --> E["检查、评估、审查记录<br/>evidence.json"]
+    P["同步到任务的策略<br/>context-state.json"] --> E["检查、评估、审查记录<br/>evidence.json"]
     R --> E
     C --> G["gate verify<br/>先检查缓存，再验证证据"]
     E --> G

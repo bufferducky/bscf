@@ -125,7 +125,7 @@ describe("context command", () => {
     }
   });
 
-  it("applies a valid policy bundle to flow-state during sync", async () => {
+  it("applies a valid policy bundle to context-state during sync", async () => {
     const root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-context-policy-"));
     const task = path.join(root, ".bscf", "tasks", "12-19-task");
     fs.mkdirSync(task, { recursive: true });
@@ -153,8 +153,8 @@ describe("context command", () => {
     try {
       const result = await syncContext({ task, manifest });
       expect(result.policy_digest).toBe("b".repeat(64));
-      const flow = JSON.parse(
-        fs.readFileSync(path.join(task, "flow-state.json"), "utf-8"),
+      const contextState = JSON.parse(
+        fs.readFileSync(path.join(task, "context-state.json"), "utf-8"),
       ) as {
         policy: {
           authority: string;
@@ -162,9 +162,9 @@ describe("context command", () => {
           rules: Record<string, { enforcement: string; verifier: string; on_unknown: string }>;
         };
       };
-      expect(flow.policy.authority).toBe("b".repeat(64));
-      expect(flow.policy.enforcement.comments).toBe("c".repeat(64));
-      expect(flow.policy.rules.comments).toEqual({
+      expect(contextState.policy.authority).toBe("b".repeat(64));
+      expect(contextState.policy.enforcement.comments).toBe("c".repeat(64));
+      expect(contextState.policy.rules.comments).toEqual({
         enforcement: "required",
         digest: "c".repeat(64),
         verifier: "default",

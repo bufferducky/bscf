@@ -58,7 +58,7 @@ export interface KnowledgeReceiptsDocument {
   receipts: ContextDbReceipt[];
 }
 
-export interface RepositoryFlowState {
+export interface RepositoryContextState {
   base: string;
   scope: string[];
   fingerprint: string;
@@ -79,15 +79,15 @@ export interface PolicyException {
   reason: string;
 }
 
-export interface FlowPolicyState {
+export interface ContextPolicyState {
   authority: string;
   bundle_digests: Record<string, string>;
   enforcement: Record<string, string>;
-  rules?: Record<string, FlowPolicyRule>;
+  rules?: Record<string, ContextPolicyRule>;
   exceptions: PolicyException[];
 }
 
-export interface FlowPolicyRule {
+export interface ContextPolicyRule {
   enforcement: "required" | "optional";
   digest: string;
   verifier: EvaluationVerifier;
@@ -95,12 +95,12 @@ export interface FlowPolicyRule {
   plugin_id: string | null;
 }
 
-export interface FlowState {
+export interface ContextState {
   schema_version: typeof CONTEXTDB_SCHEMA_VERSION;
   task_id: string;
   phase: ContextDbStage;
-  repositories: Record<string, RepositoryFlowState>;
-  policy: FlowPolicyState;
+  repositories: Record<string, RepositoryContextState>;
+  policy: ContextPolicyState;
   planning: {
     receipt: string;
     artifact_digest: string;
@@ -108,10 +108,6 @@ export interface FlowState {
   review: {
     snapshot: string;
     receipt: string;
-  };
-  verify: {
-    status: EvidenceStatus;
-    snapshot: string | null;
   };
   offline: {
     cache_only: boolean;
@@ -258,7 +254,7 @@ export interface Schema<T> {
 export const knowledgeReceiptsSchema: Schema<KnowledgeReceiptsDocument> =
   createSchema(parseKnowledgeReceipts);
 
-export const flowStateSchema: Schema<FlowState> = createSchema(parseFlowState);
+export const contextStateSchema: Schema<ContextState> = createSchema(parseContextState);
 
 export const documentPageSchema: Schema<ContextDbDocumentPage> = createSchema(
   parseDocumentPage,
@@ -366,48 +362,48 @@ function parseDocumentSource(
   };
 }
 
-function parseFlowState(input: unknown): FlowState {
-  const object = requireObject(input, "flow state");
-  requireVersion(object, "flow state");
-  const repositories = requireObject(object.repositories, "flow state.repositories");
-  const repositoryState: Record<string, RepositoryFlowState> = {};
+function parseContextState(input: unknown): ContextState {
+  const object = requireObject(input, "context state");
+  requireVersion(object, "context state");
+  const repositories = requireObject(object.repositories, "context state.repositories");
+  const repositoryState: Record<string, RepositoryContextState> = {};
   for (const [name, value] of Object.entries(repositories)) {
-    const repository = requireObject(value, `flow state.repositories.${name}`);
+    const repository = requireObject(value, `context state.repositories.${name}`);
     const status = repository.status === undefined
       ? undefined
       : requireEnum(
           repository.status,
           ["planned", "active", "passed", "blocked", "released"],
-          `flow state.repositories.${name}.status`,
-        ) as RepositoryFlowState["status"];
+          `context state.repositories.${name}.status`,
+        ) as RepositoryContextState["status"];
     const lock = repository.lock === undefined
       ? undefined
-      : requireObject(repository.lock, `flow state.repositories.${name}.lock`);
+      : requireObject(repository.lock, `context state.repositories.${name}.lock`);
     repositoryState[name] = {
       base: requireNonEmptyString(
         repository.base,
-        `flow state.repositories.${name}.base`,
+        `context state.repositories.${name}.base`,
       ),
       scope: requireStringArray(
         repository.scope,
-        `flow state.repositories.${name}.scope`,
+        `context state.repositories.${name}.scope`,
       ),
       fingerprint: requireDigest(
         repository.fingerprint,
-        `flow state.repositories.${name}.fingerprint`,
+        `context state.repositories.${name}.fingerprint`,
       ),
       ...(repository.path === undefined
         ? {}
-        : { path: requireNonEmptyString(repository.path, `flow state.repositories.${name}.path`) }),
+        : { path: requireNonEmptyString(repository.path, `context state.repositories.${name}.path`) }),
       ...(repository.branch === undefined
         ? {}
-        : { branch: requireNonEmptyString(repository.branch, `flow state.repositories.${name}.branch`) }),
+        : { branch: requireNonEmptyString(repository.branch, `context state.repositories.${name}.branch`) }),
       ...(repository.baseline_dirty_fingerprint === undefined
         ? {}
         : {
             baseline_dirty_fingerprint: requireNullableDigest(
               repository.baseline_dirty_fingerprint,
-              `flow state.repositories.${name}.baseline_dirty_fingerprint`,
+              `context state.repositories.${name}.baseline_dirty_fingerprint`,
             ),
           }),
       ...(status === undefined ? {} : { status }),
@@ -415,72 +411,71 @@ function parseFlowState(input: unknown): FlowState {
         ? {}
         : {
             lock: {
-              owner: requireNullableString(lock.owner, `flow state.repositories.${name}.lock.owner`),
-              lease_until: requireNullableString(lock.lease_until, `flow state.repositories.${name}.lock.lease_until`),
+              owner: requireNullableString(lock.owner, `context state.repositories.${name}.lock.owner`),
+              lease_until: requireNullableString(lock.lease_until, `context state.repositories.${name}.lock.lease_until`),
             },
           }),
     };
   }
   return {
     schema_version: CONTEXTDB_SCHEMA_VERSION,
-    task_id: requireNonEmptyString(object.task_id, "flow state.task_id"),
+    task_id: requireNonEmptyString(object.task_id, "context state.task_id"),
     phase: requireEnum(
       object.phase,
       ["planning", "implementation", "review", "verify"],
-      "flow state.phase",
+      "context state.phase",
     ),
     repositories: repositoryState,
     policy: parsePolicyState(object.policy),
-    planning: parseDigestPair(object.planning, "flow state.planning", "receipt"),
+    planning: parseDigestPair(object.planning, "context state.planning", "receipt"),
     review: parseReviewState(object.review),
-    verify: parseVerifyState(object.verify),
     offline: parseOfflineState(object.offline),
   };
 }
 
-function parsePolicyState(input: unknown): FlowPolicyState {
-  const object = requireObject(input, "flow state.policy");
+function parsePolicyState(input: unknown): ContextPolicyState {
+  const object = requireObject(input, "context state.policy");
   const bundleDigests = parseDigestMap(
     object.bundle_digests,
-    "flow state.policy.bundle_digests",
+    "context state.policy.bundle_digests",
   );
   const enforcement = parseDigestMap(
     object.enforcement,
-    "flow state.policy.enforcement",
+    "context state.policy.enforcement",
   );
   const exceptions = requireArray(
     object.exceptions,
-    "flow state.policy.exceptions",
+    "context state.policy.exceptions",
   ).map((exception, index) => {
     const item = requireObject(
       exception,
-      `flow state.policy.exceptions[${index}]`,
+      `context state.policy.exceptions[${index}]`,
     );
     return {
       rule_id: requireNonEmptyString(
         item.rule_id,
-        `flow state.policy.exceptions[${index}].rule_id`,
+        `context state.policy.exceptions[${index}].rule_id`,
       ),
       owner: requireNonEmptyString(
         item.owner,
-        `flow state.policy.exceptions[${index}].owner`,
+        `context state.policy.exceptions[${index}].owner`,
       ),
       expires_at: requireNonEmptyString(
         item.expires_at,
-        `flow state.policy.exceptions[${index}].expires_at`,
+        `context state.policy.exceptions[${index}].expires_at`,
       ),
       reason: requireNonEmptyString(
         item.reason,
-        `flow state.policy.exceptions[${index}].reason`,
+        `context state.policy.exceptions[${index}].reason`,
       ),
     } satisfies PolicyException;
   });
   const rules =
     object.rules === null || object.rules === undefined
       ? undefined
-      : parseFlowPolicyRules(object.rules);
+      : parseContextPolicyRules(object.rules);
   return {
-    authority: requireDigest(object.authority, "flow state.policy.authority"),
+    authority: requireDigest(object.authority, "context state.policy.authority"),
     bundle_digests: bundleDigests,
     enforcement,
     exceptions,
@@ -488,31 +483,31 @@ function parsePolicyState(input: unknown): FlowPolicyState {
   };
 }
 
-function parseFlowPolicyRules(input: unknown): Record<string, FlowPolicyRule> {
-  const object = requireObject(input, "flow state.policy.rules");
-  const rules: Record<string, FlowPolicyRule> = {};
+function parseContextPolicyRules(input: unknown): Record<string, ContextPolicyRule> {
+  const object = requireObject(input, "context state.policy.rules");
+  const rules: Record<string, ContextPolicyRule> = {};
   for (const [id, value] of Object.entries(object)) {
-    const rule = requireObject(value, `flow state.policy.rules.${id}`);
+    const rule = requireObject(value, `context state.policy.rules.${id}`);
     rules[id] = {
       enforcement: requireEnum(
         rule.enforcement,
         ["required", "optional"],
-        `flow state.policy.rules.${id}.enforcement`,
+        `context state.policy.rules.${id}.enforcement`,
       ),
-      digest: requireDigest(rule.digest, `flow state.policy.rules.${id}.digest`),
+      digest: requireDigest(rule.digest, `context state.policy.rules.${id}.digest`),
       verifier: requireEnum(
         rule.verifier,
         ["check", "default", "ai", "builtin", "plugin", "manual"],
-        `flow state.policy.rules.${id}.verifier`,
+        `context state.policy.rules.${id}.verifier`,
       ),
       on_unknown: requireEnum(
         rule.on_unknown,
         ["block", "warn", "skip"],
-        `flow state.policy.rules.${id}.on_unknown`,
+        `context state.policy.rules.${id}.on_unknown`,
       ),
       plugin_id: requireNullableString(
         rule.plugin_id,
-        `flow state.policy.rules.${id}.plugin_id`,
+        `context state.policy.rules.${id}.plugin_id`,
       ),
     };
   }
@@ -531,31 +526,19 @@ function parseDigestPair(
   };
 }
 
-function parseReviewState(input: unknown): FlowState["review"] {
-  const object = requireObject(input, "flow state.review");
+function parseReviewState(input: unknown): ContextState["review"] {
+  const object = requireObject(input, "context state.review");
   return {
-    snapshot: requireDigest(object.snapshot, "flow state.review.snapshot"),
-    receipt: requireDigest(object.receipt, "flow state.review.receipt"),
+    snapshot: requireDigest(object.snapshot, "context state.review.snapshot"),
+    receipt: requireDigest(object.receipt, "context state.review.receipt"),
   };
 }
 
-function parseVerifyState(input: unknown): FlowState["verify"] {
-  const object = requireObject(input, "flow state.verify");
+function parseOfflineState(input: unknown): ContextState["offline"] {
+  const object = requireObject(input, "context state.offline");
   return {
-    status: requireEnum(
-      object.status,
-      ["pending", "passed", "blocked"],
-      "flow state.verify.status",
-    ),
-    snapshot: requireNullableDigest(object.snapshot, "flow state.verify.snapshot"),
-  };
-}
-
-function parseOfflineState(input: unknown): FlowState["offline"] {
-  const object = requireObject(input, "flow state.offline");
-  return {
-    cache_only: requireBoolean(object.cache_only, "flow state.offline.cache_only"),
-    reason: requireNullableString(object.reason, "flow state.offline.reason"),
+    cache_only: requireBoolean(object.cache_only, "context state.offline.cache_only"),
+    reason: requireNullableString(object.reason, "context state.offline.reason"),
   };
 }
 

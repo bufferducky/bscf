@@ -11,9 +11,8 @@ import { runVerify } from "./verify.js";
 import {
   initializeTaskContextState,
   loadEvidence,
-  PENDING_VERIFICATION,
-  updateFlowProgress,
-} from "../utils/contextdb-state.js";
+  updateContextPhase,
+} from "../utils/context-state.js";
 
 export interface GateCommandOptions {
   task?: string;
@@ -73,10 +72,7 @@ export async function runGate(
   };
   const taskId = typeof task.id === "string" ? task.id : path.basename(taskDir);
   const statePaths = initializeTaskContextState(taskDir, taskId);
-  updateFlowProgress(statePaths.flowState, {
-    phase: "verify",
-    verify: PENDING_VERIFICATION,
-  });
+  updateContextPhase(statePaths.contextState, { phase: "verify" });
   const before = checkContext({ task: taskDir });
   let freshness = before;
   const recovery: EvidenceGate["recovery"] = {
@@ -146,12 +142,6 @@ export async function runGate(
       gate,
     });
   }
-  if (!verified) {
-    updateFlowProgress(statePaths.flowState, {
-      verify: { status, snapshot: null },
-    });
-  }
-
   return {
     task: path.relative(root, taskDir).split(path.sep).join("/"),
     action: "verify",

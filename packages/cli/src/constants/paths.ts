@@ -36,7 +36,7 @@ export const FILE_NAMES = {
   /** Task metadata */
   TASK_JSON: "task.json",
   /** Machine-readable task-side ContextDB state */
-  FLOW_STATE: "flow-state.json",
+  CONTEXT_STATE: "context-state.json",
   /** ContextDB query receipts */
   KNOWLEDGE_RECEIPTS: "knowledge-receipts.json",
   /** Aggregated review and verify evidence */

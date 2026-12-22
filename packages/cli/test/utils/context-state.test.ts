@@ -3,13 +3,13 @@ import os from "node:os";
 import path from "node:path";
 import { describe, expect, it } from "vitest";
 import {
-  createInitialFlowState,
+  createInitialContextState,
   initializeTaskContextState,
   loadPins,
-  loadFlowState,
-  updateFlowProgress,
+  loadContextState,
+  updateContextPhase,
   ZERO_DIGEST,
-} from "../../src/utils/contextdb-state.js";
+} from "../../src/utils/context-state.js";
 
 describe("ContextDB task state", () => {
   it("initializes all task sidecars without changing task metadata", () => {
@@ -22,19 +22,19 @@ describe("ContextDB task state", () => {
     const paths = initializeTaskContextState(task, "task-1");
 
     expect(fs.readFileSync(metadata, "utf-8")).toBe('{"id":"task-1"}\n');
-    expect(fs.existsSync(paths.flowState)).toBe(true);
+    expect(fs.existsSync(paths.contextState)).toBe(true);
     expect(fs.existsSync(paths.receipts)).toBe(true);
     expect(fs.existsSync(paths.evidence)).toBe(true);
     expect(fs.existsSync(paths.pins)).toBe(true);
     expect(loadPins(paths.pins)?.pins).toEqual({});
-    expect(loadFlowState(paths.flowState)?.task_id).toBe("task-1");
+    expect(loadContextState(paths.contextState)?.task_id).toBe("task-1");
   });
 
   it("creates a schema-valid planning state with zero digests", () => {
-    const state = createInitialFlowState("task-2");
+    const state = createInitialContextState("task-2");
     expect(state.phase).toBe("planning");
     expect(state.planning.receipt).toBe(ZERO_DIGEST);
-    expect(state.verify.status).toBe("pending");
+    expect((state as { verify?: unknown }).verify).toBeUndefined();
   });
 
   it("transitions an existing sidecar through implementation and review", () => {
@@ -44,11 +44,11 @@ describe("ContextDB task state", () => {
     const paths = initializeTaskContextState(task, "task-3");
 
     expect(
-      updateFlowProgress(paths.flowState, { phase: "implementation" }).phase,
+      updateContextPhase(paths.contextState, { phase: "implementation" }).phase,
     ).toBe("implementation");
-    expect(updateFlowProgress(paths.flowState, { phase: "review" }).phase).toBe(
+    expect(updateContextPhase(paths.contextState, { phase: "review" }).phase).toBe(
       "review",
     );
-    expect(loadFlowState(paths.flowState)?.phase).toBe("review");
+    expect(loadContextState(paths.contextState)?.phase).toBe("review");
   });
 });

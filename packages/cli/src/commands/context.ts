@@ -30,11 +30,11 @@ import {
   initializeTaskContextState,
   loadKnowledgeReceiptsFile,
   loadPins,
-  updateFlowKnowledge,
-  updateFlowPolicy,
+  updateContextKnowledge,
+  updateContextPolicy,
   writePins,
   type KnowledgeCachePinsDocument,
-} from "../utils/contextdb-state.js";
+} from "../utils/context-state.js";
 import {
   SUPPLY_KB,
   requireSupplyPolicy,
@@ -254,7 +254,7 @@ export async function syncContext(
     updated_at: manifest.updated_at,
   });
   writePins(statePaths.pins, pins);
-  if (policy) updateFlowPolicy(statePaths.flowState, policy);
+  if (policy) updateContextPolicy(statePaths.contextState, policy);
 
   const sourceDocuments: ContextDbDocumentSource[] = documents.map(
     (document, index) => ({
@@ -281,8 +281,8 @@ export async function syncContext(
     sources: sourceDocuments,
   };
   const nextReceipts = appendKnowledgeReceipt(statePaths.receipts, receipt);
-  updateFlowKnowledge(
-    statePaths.flowState,
+  updateContextKnowledge(
+    statePaths.contextState,
     digestReceipts(nextReceipts),
     digestJson({
       task_id: taskId,
@@ -339,8 +339,8 @@ export async function searchContext(
       sources: result.hits,
     };
     const nextReceipts = appendKnowledgeReceipt(statePaths.receipts, receipt);
-    updateFlowKnowledge(
-      statePaths.flowState,
+    updateContextKnowledge(
+      statePaths.contextState,
       digestReceipts(nextReceipts),
       digestJson({
         task_id: taskId,
@@ -373,8 +373,8 @@ export async function searchContext(
       error_kind: errorKind,
     };
     const nextReceipts = appendKnowledgeReceipt(statePaths.receipts, receipt);
-    updateFlowKnowledge(
-      statePaths.flowState,
+    updateContextKnowledge(
+      statePaths.contextState,
       digestReceipts(nextReceipts),
       digestJson({
         task_id: taskId,

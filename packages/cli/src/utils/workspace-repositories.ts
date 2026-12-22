@@ -228,7 +228,7 @@ export function captureRepositorySnapshots(
       const base = (() => {
         try {
           const state = JSON.parse(
-            fs.readFileSync(path.join(taskDir, "flow-state.json"), "utf8"),
+            fs.readFileSync(path.join(taskDir, "context-state.json"), "utf8"),
           ) as Record<string, unknown>;
           const repositories = state.repositories as
             | Record<string, Record<string, unknown>>
@@ -237,7 +237,7 @@ export function captureRepositorySnapshots(
           if (typeof value === "string" && value)
             return git(repo.gitRoot, ["rev-parse", value]);
         } catch {
-          // Fall back to the current HEAD for legacy tasks without repository state.
+          // A repository without a recorded baseline starts from its current HEAD.
         }
         return git(repo.gitRoot, ["rev-parse", "HEAD"]);
       })();

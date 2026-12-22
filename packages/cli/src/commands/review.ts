@@ -14,10 +14,7 @@ import {
   evidencePaths,
   loadEvidenceFile,
 } from "../utils/evidence.js";
-import {
-  PENDING_VERIFICATION,
-  updateFlowProgress,
-} from "../utils/contextdb-state.js";
+import { updateContextPhase } from "../utils/context-state.js";
 
 export interface ReviewCommandOptions {
   task?: string;
@@ -112,10 +109,7 @@ export function recordReview(
     verification: null,
     gate: null,
   };
-  updateFlowProgress(paths.flowState, {
-    phase: "review",
-    verify: PENDING_VERIFICATION,
-  });
+  updateContextPhase(paths.contextState, { phase: "review" });
   writeJsonAtomic(paths.evidence, next);
   return {
     task: path.relative(root, taskDir).split(path.sep).join("/"),

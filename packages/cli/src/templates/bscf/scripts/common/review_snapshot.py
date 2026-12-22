@@ -73,7 +73,7 @@ def fingerprint(repo: Path, base: str, evidence_dir: Path) -> str:
     entries = []
     task_dir = evidence_dir.parent.parent
     task_sidecars = {
-        task_dir / "flow-state.json",
+        task_dir / "context-state.json",
         task_dir / "knowledge-receipts.json",
         task_dir / "evidence.json",
         task_dir / "acceptance.json",

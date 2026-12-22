@@ -11,11 +11,10 @@ import {
 } from "@baisui/bscf-core/contextdb";
 import { FILE_NAMES } from "../constants/paths.js";
 import {
-  loadFlowState,
+  loadContextState,
   loadKnowledgeReceiptsFile,
   loadPins,
-  PENDING_VERIFICATION,
-} from "./contextdb-state.js";
+} from "./context-state.js";
 import {
   aggregateRepositorySnapshot,
   captureRepositorySnapshots,
@@ -23,7 +22,7 @@ import {
 
 export interface EvidencePaths {
   task: string;
-  flowState: string;
+  contextState: string;
   receipts: string;
   pins: string;
   evidence: string;
@@ -32,7 +31,7 @@ export interface EvidencePaths {
 export function evidencePaths(taskDir: string): EvidencePaths {
   return {
     task: path.join(taskDir, FILE_NAMES.TASK_JSON),
-    flowState: path.join(taskDir, FILE_NAMES.FLOW_STATE),
+    contextState: path.join(taskDir, FILE_NAMES.CONTEXT_STATE),
     receipts: path.join(taskDir, FILE_NAMES.KNOWLEDGE_RECEIPTS),
     pins: path.join(
       taskDir,
@@ -82,9 +81,9 @@ export function buildEvidenceInput(
   plugins: EvidencePlugin[],
 ): EvidenceInput {
   const paths = evidencePaths(taskDir);
-  const flowState = loadFlowState(paths.flowState);
+  const contextState = loadContextState(paths.contextState);
   // Renewing a task lease does not change its owner, code or review scope.
-  for (const repository of Object.values(flowState?.repositories ?? {})) {
+  for (const repository of Object.values(contextState?.repositories ?? {})) {
     if (repository.lock) repository.lock.lease_until = null;
   }
   const repositorySnapshots = captureRepositorySnapshots(root, taskDir);
@@ -93,8 +92,8 @@ export function buildEvidenceInput(
     artifacts: readArtifactDigests(taskDir),
     // Lifecycle and delivery results are outputs. Keep the original pending
     // shape in the digest so publishing a verdict does not stale a check.
-    flow_state: flowState
-      ? { ...flowState, phase: "lifecycle", verify: PENDING_VERIFICATION }
+    context_state: contextState
+      ? { ...contextState, phase: "lifecycle" }
       : null,
     receipts: loadKnowledgeReceiptsFile(paths.receipts),
     pins: loadPins(paths.pins),

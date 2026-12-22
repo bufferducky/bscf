@@ -8,7 +8,7 @@ import { runEvaluate } from "../../src/commands/evaluate.js";
 import { syncContext } from "../../src/commands/context.js";
 import { recordReview } from "../../src/commands/review.js";
 import { runVerify } from "../../src/commands/verify.js";
-import { loadFlowState } from "../../src/utils/contextdb-state.js";
+import { loadContextState } from "../../src/utils/context-state.js";
 import { loadEvidenceFile } from "../../src/utils/evidence.js";
 
 describe("P3 check, review, and verify chain", () => {
@@ -93,50 +93,41 @@ describe("P3 check, review, and verify chain", () => {
     execFileSync("git", ["add", "."]);
     execFileSync("git", ["commit", "-qm", "fixture"]);
 
-    const flowFile = path.join(taskPath, "flow-state.json");
+    const contextStatePath = path.join(taskPath, "context-state.json");
     const check = {
       task,
       command: [JSON.stringify([process.execPath, "-e", "process.exit(0)"])],
     };
     const review = { task, status: "passed", scope: "full" } as const;
     const verify = { task, acceptance };
-    const pending = { status: "pending", snapshot: null };
-
     const checked = await runCheck(check);
     expect(checked.status).toBe("passed");
-    expect(loadFlowState(flowFile)?.verify).toEqual(pending);
+    expect(loadContextState(contextStatePath)).not.toHaveProperty("verify");
     expect(recordReview(review).status).toBe("passed");
     expect(runVerify(verify)).toMatchObject({
       status: "passed",
       input_digest: checked.input_digest,
     });
-    expect(loadFlowState(flowFile)).toMatchObject({
-      phase: "verify",
-      verify: {
-        status: "passed",
-        snapshot: loadEvidenceFile(taskPath).snapshot,
-      },
-    });
+    expect(loadContextState(contextStatePath)).toMatchObject({ phase: "verify" });
+    expect(loadContextState(contextStatePath)).not.toHaveProperty("verify");
     expect(runVerify(verify)).toMatchObject({
       status: "passed",
       input_digest: checked.input_digest,
     });
 
     recordReview(review);
-    expect(loadFlowState(flowFile)?.verify).toEqual(pending);
+    expect(loadContextState(contextStatePath)).not.toHaveProperty("verify");
     expect(loadEvidenceFile(taskPath).verification).toBeNull();
     expect(runVerify(verify).status).toBe("passed");
 
     fs.appendFileSync(path.join(root, "code.txt"), "changed\n");
     expect(runVerify(verify).status).toBe("blocked");
-    expect(loadFlowState(flowFile)?.verify.status).toBe("blocked");
+    expect(loadContextState(contextStatePath)).not.toHaveProperty("verify");
     expect(loadEvidenceFile(taskPath).verification?.status).toBe("blocked");
 
     expect((await runCheck(check)).status).toBe("passed");
-    expect(loadFlowState(flowFile)).toMatchObject({
-      phase: "implementation",
-      verify: pending,
-    });
+    expect(loadContextState(contextStatePath)).toMatchObject({ phase: "implementation" });
+    expect(loadContextState(contextStatePath)).not.toHaveProperty("verify");
     expect(loadEvidenceFile(taskPath).verification).toBeNull();
   });
 

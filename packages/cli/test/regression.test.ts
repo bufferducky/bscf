@@ -3000,15 +3000,15 @@ describe("regression: current-task path normalization", () => {
     const taskJson = JSON.parse(fs.readFileSync(taskJsonPath, "utf-8"));
     taskJson.status = "planning";
     fs.writeFileSync(taskJsonPath, JSON.stringify(taskJson, null, 2), "utf-8");
-    const flowStatePath = path.join(
+    const contextStatePath = path.join(
       tmpDir,
       ".bscf",
       "tasks",
       "issue-106",
-      "flow-state.json",
+      "context-state.json",
     );
     fs.writeFileSync(
-      flowStatePath,
+      contextStatePath,
       JSON.stringify({ phase: "planning", task_id: "issue-106" }, null, 2),
       "utf-8",
     );
@@ -3022,8 +3022,8 @@ describe("regression: current-task path normalization", () => {
     expect(output).toContain("planning → in_progress");
     const after = JSON.parse(fs.readFileSync(taskJsonPath, "utf-8"));
     expect(after.status).toBe("in_progress");
-    const flowState = JSON.parse(fs.readFileSync(flowStatePath, "utf-8"));
-    expect(flowState.phase).toBe("implementation");
+    const contextState = JSON.parse(fs.readFileSync(contextStatePath, "utf-8"));
+    expect(contextState.phase).toBe("implementation");
   });
 
   it("[session-current-task] task.py start writes session runtime state when BSCF_CONTEXT_ID is set", () => {
