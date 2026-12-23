@@ -4,11 +4,22 @@ import {
   digestJson,
   evidenceStatusForChecks,
   writeJsonAtomic,
+  type EvidenceContextDbVerification,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
-import { requirePolicyEvaluation } from "../utils/context-policy.js";
-import { resolveContextBinding } from "../utils/context-binding.js";
-import { checkContext, resolveTaskDir, syncContext } from "./context.js";
+import {
+  requireBoundPolicy,
+  requirePolicyEvaluation,
+} from "../utils/context-policy.js";
+import {
+  resolveContextBinding,
+  resolveContextRequirement,
+} from "../utils/context-binding.js";
+import {
+  checkContextFreshness,
+  resolveTaskDir,
+  syncContext,
+} from "./context.js";
 import {
   buildEvidenceInput,
   evidenceInputDigest,
@@ -18,7 +29,10 @@ import {
 } from "../utils/evidence.js";
 import {
   loadContextState,
+  loadPins,
+  ZERO_DIGEST,
   updateContextPhase,
+  updateOfflineState,
 } from "../utils/context-state.js";
 
 export interface VerifyCommandOptions {
@@ -35,6 +49,7 @@ export interface VerifyResult {
   warnings: string[];
   input_digest: string | null;
   recovery: VerificationRecovery;
+  contextdb: EvidenceContextDbVerification;
 }
 
 export interface VerificationRecovery {
@@ -44,8 +59,13 @@ export interface VerificationRecovery {
   new_digest: string | null;
   old_snapshot_id: string | null;
   new_snapshot_id: string | null;
-  result: "not_needed" | "passed" | "failed";
+  result: "not_needed" | "passed" | "failed" | "offline_cache";
   error: string | null;
+}
+
+interface ContextRecoveryOutcome {
+  recovery: VerificationRecovery;
+  contextdb: EvidenceContextDbVerification;
 }
 
 export function registerVerifyCommand(program: Command): void {
@@ -89,7 +109,13 @@ export async function runVerify(
   const evidence = loadEvidenceFile(taskDir);
   const errors: string[] = [];
   const warnings: string[] = [];
-  const recovery = await recoverStaleContext(root, taskDir, options, errors);
+  const contextRecovery = await recoverStaleContext(
+    root,
+    taskDir,
+    options,
+    errors,
+  );
+  const { recovery, contextdb } = contextRecovery;
   const task = JSON.parse(fs.readFileSync(paths.task, "utf8")) as {
     id?: unknown;
   };
@@ -127,6 +153,7 @@ export async function runVerify(
       errors,
       warnings,
       recovery,
+      contextdb,
       verified_at: new Date().toISOString(),
     },
   });
@@ -137,6 +164,7 @@ export async function runVerify(
     warnings,
     input_digest: inputDigest,
     recovery,
+    contextdb,
   };
 }
 
@@ -145,10 +173,40 @@ async function recoverStaleContext(
   taskDir: string,
   options: VerifyCommandOptions,
   errors: string[],
-): Promise<VerificationRecovery> {
-  const before = checkContext({ task: taskDir });
-  const hasContextRequirement =
-    Boolean(resolveContextBinding(root)) || before.entries.length > 0;
+): Promise<ContextRecoveryOutcome> {
+  const before = checkContextFreshness({ task: taskDir });
+  const state = loadContextState(evidencePaths(taskDir).contextState);
+  let enabled = false;
+  let bindingPresent = false;
+  let bindingError: string | null = null;
+  try {
+    const requirement = resolveContextRequirement(root);
+    enabled = requirement.enabled;
+    bindingPresent = requirement.binding !== null;
+  } catch (error) {
+    enabled = true;
+    bindingError = error instanceof Error ? error.message : String(error);
+  }
+  const hasContextRequirement = enabled || before.entries.length > 0;
+  const cacheComplete = hasCompleteBoundPolicy(root, taskDir);
+  const contextdb: EvidenceContextDbVerification = {
+    required: hasContextRequirement,
+    binding: hasContextRequirement
+      ? bindingPresent
+        ? "present"
+        : "missing"
+      : "not_required",
+    cache_status: hasContextRequirement
+      ? cacheComplete
+        ? "complete"
+        : before.status === "current"
+          ? "incomplete"
+          : cacheStatusForFreshness(before.status)
+      : "not_required",
+    sync: "not_attempted",
+    offline_reuse: Boolean(state?.offline.cache_only && cacheComplete),
+    error: bindingError,
+  };
   const recovery: VerificationRecovery = {
     attempted: false,
     trigger: null,
@@ -157,7 +215,7 @@ async function recoverStaleContext(
     old_snapshot_id: before.current_snapshot_id,
     new_snapshot_id: before.current_snapshot_id,
     result: "not_needed",
-    error: null,
+    error: bindingError,
   };
 
   let freshness = before;
@@ -166,19 +224,40 @@ async function recoverStaleContext(
     recovery.trigger = "context_stale_recovery";
     try {
       await syncContext({ task: taskDir, manifest: options.manifest });
-      freshness = checkContext({ task: taskDir });
+      freshness = checkContextFreshness({ task: taskDir });
       recovery.new_digest = digestPins(freshness);
       recovery.new_snapshot_id = freshness.current_snapshot_id;
       recovery.result = freshness.status === "current" ? "passed" : "failed";
+      contextdb.sync = "succeeded";
+      contextdb.cache_status =
+        freshness.status === "current" && hasCompleteBoundPolicy(root, taskDir)
+          ? "complete"
+          : cacheStatusForFreshness(freshness.status);
       if (freshness.status !== "current") {
         errors.push(
           `ContextDB cache remains ${freshness.status} after stale recovery`,
         );
       }
     } catch (error) {
-      recovery.result = "failed";
-      recovery.error = error instanceof Error ? error.message : String(error);
-      errors.push("ContextDB stale recovery failed");
+      const message = error instanceof Error ? error.message : String(error);
+      recovery.error = message;
+      contextdb.sync = "failed";
+      contextdb.error = message;
+      if (hasCompleteBoundPolicy(root, taskDir)) {
+        updateOfflineState(
+          evidencePaths(taskDir).contextState,
+          true,
+          "ContextDB sync failed, reused complete policy cache",
+        );
+        recovery.result = "offline_cache";
+        contextdb.cache_status = "complete";
+        contextdb.offline_reuse = true;
+      } else {
+        recovery.result = "failed";
+        errors.push(
+          "ContextDB stale recovery failed and complete cache is unavailable",
+        );
+      }
     }
   }
 
@@ -186,12 +265,33 @@ async function recoverStaleContext(
     hasContextRequirement &&
     (freshness.status === "missing" || freshness.status === "unknown")
   ) {
-    errors.push(`ContextDB cache is ${freshness.status}`);
+    if (!contextdb.offline_reuse) {
+      errors.push(`ContextDB cache is ${freshness.status}`);
+    }
   }
-  return recovery;
+  return { recovery, contextdb };
 }
 
-function digestPins(status: ReturnType<typeof checkContext>): string | null {
+function cacheStatusForFreshness(
+  status: ReturnType<typeof checkContextFreshness>["status"],
+): EvidenceContextDbVerification["cache_status"] {
+  if (status === "current") return "complete";
+  if (status === "missing") return "missing";
+  if (status === "unknown") return "unknown";
+  return "incomplete";
+}
+
+function hasCompleteBoundPolicy(root: string, taskDir: string): boolean {
+  try {
+    return Boolean(requireBoundPolicy(root, taskDir));
+  } catch {
+    return false;
+  }
+}
+
+function digestPins(
+  status: ReturnType<typeof checkContextFreshness>,
+): string | null {
   if (status.entries.length === 0) return null;
   const values = Object.fromEntries(
     status.entries
@@ -207,8 +307,31 @@ function validatePolicyEvaluations(
   errors: string[],
 ): void {
   const state = loadContextState(evidencePaths(taskDir).contextState);
-  const rules = state?.policy.rules;
-  if (resolveContextBinding(process.cwd())) {
+  let requirement;
+  try {
+    requirement = resolveContextRequirement(process.cwd());
+  } catch (error) {
+    errors.push(error instanceof Error ? error.message : String(error));
+    return;
+  }
+  const stateRules = state?.policy.rules;
+  const hasStatePolicy = Boolean(
+    state &&
+    (state.policy.authority !== ZERO_DIGEST ||
+      Boolean(state.policy.binding) ||
+      Object.keys(stateRules ?? {}).length > 0),
+  );
+  const pins = loadPins(evidencePaths(taskDir).pins);
+  const hasContextCache =
+    Object.keys(evidence.contextdb.cache_digests).length > 0 ||
+    Boolean(pins && Object.keys(pins.pins).length > 0);
+  const required = requirement.enabled || hasContextCache || hasStatePolicy;
+  if (!required) return;
+  if ((requirement.enabled || hasContextCache) && !requirement.binding) {
+    errors.push("ContextDB policy binding is required for an enabled project");
+    return;
+  }
+  if (requirement.binding) {
     try {
       requirePolicyEvaluation(process.cwd(), taskDir, evidence);
     } catch (error) {
@@ -216,7 +339,27 @@ function validatePolicyEvaluations(
     }
     return;
   }
-  if (!rules || Object.keys(rules).length === 0) return;
+  validateUnboundPolicyEvaluations(state, evidence, errors);
+}
+
+function validateUnboundPolicyEvaluations(
+  state: ReturnType<typeof loadContextState>,
+  evidence: ReturnType<typeof loadEvidenceFile>,
+  errors: string[],
+): void {
+  const rules = state?.policy.rules ?? {};
+  const entries = Object.entries(rules);
+  if (entries.length === 0) {
+    errors.push("policy rules are unavailable, run bscf context sync");
+    return;
+  }
+  const requiredRules = entries.filter(
+    ([, rule]) => rule.enforcement === "required",
+  );
+  if (requiredRules.length === 0) {
+    errors.push("ContextDB policy has no required rules");
+    return;
+  }
   if (!evidence.evaluations || evidence.evaluations.length === 0) {
     errors.push("policy evaluations are required, run bscf evaluate");
     return;
@@ -224,34 +367,25 @@ function validatePolicyEvaluations(
   if (evidence.evaluation_status !== "passed") {
     errors.push("required policy evaluation did not pass");
   }
-  const evaluatedRuleIds = new Set(
-    evidence.evaluations.map((record) => record.rule_id),
-  );
-  for (const ruleId of Object.keys(rules)) {
-    if (!evaluatedRuleIds.has(ruleId)) {
+  for (const [ruleId, rule] of requiredRules) {
+    const record = evidence.evaluations.find((item) => item.rule_id === ruleId);
+    const exempt = state?.policy.exceptions.some(
+      (item) => item.rule_id === ruleId,
+    );
+    const expectedStatus = exempt ? "skipped" : "passed";
+    if (!record) {
       errors.push(`policy rule has no evaluation: ${ruleId}`);
+      continue;
     }
-  }
-  for (const record of evidence.evaluations) {
     if (
-      record.enforcement === "required" &&
-      (record.status === "failed" ||
-        (record.status === "unknown" && record.on_unknown === "block"))
+      record.status !== expectedStatus ||
+      record.enforcement !== "required" ||
+      record.rule_digest !== rule.digest ||
+      record.policy_digest !== state?.policy.authority ||
+      record.check_input_digest !== evidence.input_digest ||
+      record.diff_digest !== evidence.snapshot
     ) {
-      errors.push(`required policy rule did not pass: ${record.rule_id}`);
-    }
-    if (record.policy_digest !== state.policy.authority) {
-      errors.push(`policy evaluation is stale: ${record.rule_id}`);
-    }
-    if (record.check_input_digest !== evidence.input_digest) {
-      errors.push(
-        `policy evaluation check evidence is stale: ${record.rule_id}`,
-      );
-    }
-    if (record.diff_digest !== evidence.snapshot) {
-      errors.push(
-        `policy evaluation code snapshot is stale: ${record.rule_id}`,
-      );
+      errors.push(`required policy rule did not pass: ${ruleId}`);
     }
   }
 }

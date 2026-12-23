@@ -49,6 +49,14 @@ export function validatePolicyBundleForUse(
   bundle: PolicyBundle,
   now: Date = new Date(),
 ): PolicyBundle {
+  if (bundle.rules.length === 0) {
+    throw new Error(`ContextDB policy bundle '${bundle.bundle_id}' is empty`);
+  }
+  if (!bundle.rules.some((rule) => rule.enforcement === "required")) {
+    throw new Error(
+      `ContextDB policy bundle '${bundle.bundle_id}' has no required rules`,
+    );
+  }
   const ruleIds = new Set(bundle.rules.map((rule) => rule.id));
   for (const exception of bundle.exceptions) {
     if (!ruleIds.has(exception.rule_id)) {

@@ -166,7 +166,17 @@ export interface EvidenceVerification {
   errors: string[];
   warnings: string[];
   recovery: EvidenceVerificationRecovery;
+  contextdb?: EvidenceContextDbVerification;
   verified_at: string | null;
+}
+
+export interface EvidenceContextDbVerification {
+  required: boolean;
+  binding: "not_required" | "present" | "missing";
+  cache_status: "not_required" | "complete" | "incomplete" | "missing" | "unknown";
+  sync: "not_attempted" | "succeeded" | "failed";
+  offline_reuse: boolean;
+  error: string | null;
 }
 
 export interface EvidenceVerificationRecovery {
@@ -176,7 +186,7 @@ export interface EvidenceVerificationRecovery {
   new_digest: string | null;
   old_snapshot_id: string | null;
   new_snapshot_id: string | null;
-  result: "not_needed" | "passed" | "failed";
+  result: "not_needed" | "passed" | "failed" | "offline_cache";
   error: string | null;
 }
 
@@ -723,7 +733,42 @@ function parseEvidenceVerification(input: unknown, label: string): EvidenceVerif
     errors: requireStringArray(object.errors, `${label}.errors`),
     warnings: requireStringArray(object.warnings, `${label}.warnings`),
     recovery: parseEvidenceVerificationRecovery(object.recovery, `${label}.recovery`),
+    ...(object.contextdb === undefined
+      ? {}
+      : {
+          contextdb: parseEvidenceContextDbVerification(
+            object.contextdb,
+            `${label}.contextdb`,
+          ),
+        }),
     verified_at: requireNullableString(object.verified_at, `${label}.verified_at`),
+  };
+}
+
+function parseEvidenceContextDbVerification(
+  input: unknown,
+  label: string,
+): EvidenceContextDbVerification {
+  const object = requireObject(input, label);
+  return {
+    required: requireBoolean(object.required, `${label}.required`),
+    binding: requireEnum(
+      object.binding,
+      ["not_required", "present", "missing"],
+      `${label}.binding`,
+    ) as EvidenceContextDbVerification["binding"],
+    cache_status: requireEnum(
+      object.cache_status,
+      ["not_required", "complete", "incomplete", "missing", "unknown"],
+      `${label}.cache_status`,
+    ) as EvidenceContextDbVerification["cache_status"],
+    sync: requireEnum(
+      object.sync,
+      ["not_attempted", "succeeded", "failed"],
+      `${label}.sync`,
+    ) as EvidenceContextDbVerification["sync"],
+    offline_reuse: requireBoolean(object.offline_reuse, `${label}.offline_reuse`),
+    error: requireNullableString(object.error, `${label}.error`),
   };
 }
 
@@ -754,9 +799,9 @@ function parseEvidenceVerificationRecovery(
     ),
     result: requireEnum(
       object.result,
-      ["not_needed", "passed", "failed"],
+      ["not_needed", "passed", "failed", "offline_cache"],
       `${label}.result`,
-    ),
+    ) as EvidenceVerificationRecovery["result"],
     error: requireNullableString(object.error, `${label}.error`),
   };
 }

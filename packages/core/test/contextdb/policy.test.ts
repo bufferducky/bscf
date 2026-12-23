@@ -10,6 +10,28 @@ import {
 const digest = "a".repeat(64);
 
 describe("ContextDB policy bundle", () => {
+  it("rejects an empty bundle and a bundle without required rules", () => {
+    const empty = policyBundleSchema.parse({
+      schema_version: 1,
+      bundle_id: "empty",
+      digest,
+      rules: [],
+      exceptions: [],
+    });
+    expect(() => validatePolicyBundleForUse(empty)).toThrow(/is empty/);
+
+    const optionalOnly = policyBundleSchema.parse({
+      schema_version: 1,
+      bundle_id: "optional-only",
+      digest,
+      rules: [{ id: "optional-rule", enforcement: "optional", digest }],
+      exceptions: [],
+    });
+    expect(() => validatePolicyBundleForUse(optionalOnly)).toThrow(
+      /has no required rules/,
+    );
+  });
+
   it("accepts required and optional rules with an auditable exception", () => {
     const bundle = policyBundleSchema.parse({
       schema_version: 1,

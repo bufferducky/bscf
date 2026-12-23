@@ -175,6 +175,21 @@ export function checkContext(options: ContextCommandOptions): ReturnType<
 > & {
   task: string;
 } {
+  const result = checkContextFreshness(options);
+  if (result.status === "current" && resolveContextBinding(process.cwd())) {
+    requireBoundPolicy(
+      process.cwd(),
+      resolveTaskDir(process.cwd(), options.task),
+    );
+  }
+  return result;
+}
+
+export function checkContextFreshness(
+  options: ContextCommandOptions,
+): ReturnType<typeof getCacheStatus> & {
+  task: string;
+} {
   const taskDir = resolveTaskDir(process.cwd(), options.task);
   const pinsPath = path.join(
     taskDir,
@@ -191,9 +206,6 @@ export function checkContext(options: ContextCommandOptions): ReturnType<
     };
   }
   const status = getCacheStatus(process.cwd(), pins);
-  if (status.status === "current" && resolveContextBinding(process.cwd())) {
-    requireBoundPolicy(process.cwd(), taskDir);
-  }
   return {
     task: path.relative(process.cwd(), taskDir).split(path.sep).join("/"),
     ...status,

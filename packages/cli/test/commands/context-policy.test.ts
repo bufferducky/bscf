@@ -7,7 +7,16 @@ import { runCheck } from "../../src/commands/check.js";
 import { syncContext } from "../../src/commands/context.js";
 import { runEvaluate } from "../../src/commands/evaluate.js";
 import { runVerify } from "../../src/commands/verify.js";
-import { loadContextState } from "../../src/utils/context-state.js";
+import {
+  loadContextState,
+  loadPins,
+  writePins,
+} from "../../src/utils/context-state.js";
+import {
+  cacheDocument,
+  loadCacheIndex,
+  writeCacheIndex,
+} from "../../src/utils/contextdb-cache.js";
 
 const originalCwd = process.cwd();
 
@@ -54,6 +63,7 @@ describe("generic ContextDB policy binding", () => {
       `#!/usr/bin/env node
 const fs = require("node:fs");
 const {createHash} = require("node:crypto");
+if (process.env.BSCF_TEST_CTXDB_FAIL === "1") process.exit(1);
 const docs = JSON.parse(fs.readFileSync("docs.json", "utf8"));
 const args = process.argv.slice(2);
 if (!args.includes("--kb-name=team-specs")) process.exit(1);
@@ -137,6 +147,112 @@ if (args[1] === "documents-list") {
     try {
       expect(runEvaluate({ task, aiResult }).status).toBe("passed");
       expect((await runVerify({ task, acceptance: "acceptance.json" })).status).toBe("passed");
+    } finally {
+      fs.rmSync(aiResult, { force: true });
+    }
+  });
+
+  it("blocks an enabled project when the ContextDB binding is removed", async () => {
+    fs.writeFileSync(
+      path.join(root, "docs.json"),
+      JSON.stringify({ policy: policyDocument("team-backend", "backend-comments") }),
+    );
+    fs.writeFileSync(
+      path.join(root, "acceptance.json"),
+      JSON.stringify({ items: [{ id: "AC01", status: "passed", evidence: "policy" }] }),
+    );
+    await syncContext({ task });
+    execFileSync("git", ["add", "."]);
+    execFileSync("git", ["commit", "-qm", "fixture"]);
+    await runCheck({
+      task,
+      command: [JSON.stringify([process.execPath, "-e", "process.exit(0)"])],
+    });
+
+    fs.writeFileSync(path.join(root, ".bscf", "config.yaml"), "contextdb:\n");
+    const result = await runVerify({ task, acceptance: "acceptance.json" });
+
+    expect(result.status).toBe("blocked");
+    expect(result.errors).toContain(
+      "ContextDB policy binding is required for an enabled project",
+    );
+    expect(result.contextdb.binding).toBe("missing");
+  });
+
+  it("reuses a complete policy cache when stale recovery cannot reach ContextDB", async () => {
+    fs.writeFileSync(
+      path.join(root, "docs.json"),
+      JSON.stringify({ policy: policyDocument("team-backend", "backend-comments") }),
+    );
+    fs.writeFileSync(
+      path.join(root, "acceptance.json"),
+      JSON.stringify({ items: [{ id: "AC01", status: "passed", evidence: "policy" }] }),
+    );
+    await syncContext({ task });
+
+    const extra = cacheDocument(root, {
+      kb_id: "team-specs",
+      doc_id: "unrelated",
+      value: { text: "unrelated cache entry" },
+      required: false,
+    });
+    const cacheIndex = loadCacheIndex(root);
+    cacheIndex.documents["team-specs/unrelated"] = extra;
+    writeCacheIndex(root, cacheIndex);
+    const pinsPath = path.join(root, task, "knowledge-cache", "pins.json");
+    const pins = loadPins(pinsPath);
+    if (!pins) throw new Error("expected cache pins");
+    pins.pins["team-specs/unrelated"] = {
+      kb_id: "team-specs",
+      doc_id: "unrelated",
+      digest: "f".repeat(64),
+      required: false,
+      snapshot_id: null,
+    };
+    writePins(pinsPath, pins);
+
+    execFileSync("git", ["add", "."]);
+    execFileSync("git", ["commit", "-qm", "fixture"]);
+    const checked = await runCheck({
+      task,
+      command: [JSON.stringify([process.execPath, "-e", "process.exit(0)"])],
+    });
+    const aiResult = path.join(os.tmpdir(), `bscf-context-policy-ai-${Date.now()}.json`);
+    fs.writeFileSync(
+      aiResult,
+      JSON.stringify({
+        binding: checked.binding,
+        results: { "backend-comments": { status: "passed", reason: "Reviewed the changed behavior" } },
+      }),
+    );
+    try {
+      expect(runEvaluate({ task, aiResult }).status).toBe("passed");
+      vi.stubEnv("BSCF_TEST_CTXDB_FAIL", "1");
+
+      const result = await runVerify({ task, acceptance: "acceptance.json" });
+
+      expect(result.status).toBe("passed");
+      expect(result.contextdb.offline_reuse).toBe(true);
+      expect(loadContextState(path.join(root, task, "context-state.json"))).toMatchObject({
+        offline: { cache_only: true },
+      });
+      expect(JSON.parse(fs.readFileSync(path.join(root, task, "evidence.json"), "utf8"))).toMatchObject({
+        verification: {
+          contextdb: {
+            cache_status: "complete",
+            sync: "failed",
+            offline_reuse: true,
+          },
+        },
+      });
+
+      const policyCache = loadCacheIndex(root).documents["team-specs/policy"];
+      if (!policyCache) throw new Error("expected policy cache");
+      fs.rmSync(path.join(root, policyCache.file), { force: true });
+      const blocked = await runVerify({ task, acceptance: "acceptance.json" });
+      expect(blocked.status).toBe("blocked");
+      expect(blocked.contextdb.offline_reuse).toBe(false);
+      expect(blocked.errors).toContain("ContextDB cache is missing");
     } finally {
       fs.rmSync(aiResult, { force: true });
     }

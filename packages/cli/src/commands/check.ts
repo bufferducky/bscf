@@ -21,6 +21,7 @@ import {
   loadPins,
   loadContextState,
   updateContextPhase,
+  ZERO_DIGEST,
 } from "../utils/context-state.js";
 import { resolveTaskDir } from "./context.js";
 import {
@@ -167,7 +168,7 @@ export async function runCheck(
     contextdb: {
       receipts_digest: receipts ? digestJson(receipts) : null,
       policy_digest:
-        state?.policy.rules && Object.keys(state.policy.rules).length
+        state?.policy.authority && state.policy.authority !== ZERO_DIGEST
           ? state.policy.authority
           : null,
       cache_digests: Object.fromEntries(

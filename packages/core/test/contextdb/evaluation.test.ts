@@ -80,6 +80,7 @@ describe("ContextDB policy evaluation", () => {
   it("keeps optional unknown rules as warnings", () => {
     const result = evaluatePolicy({
       policy: policy([
+        { id: "tests", enforcement: "required", digest, verifier: "check" },
         { id: "future-rule", enforcement: "optional", digest },
       ]),
       check_status: "passed",

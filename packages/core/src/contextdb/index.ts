@@ -13,6 +13,7 @@ export type {
   EvidenceTest,
   EvidenceWarning,
   EvidenceVerification,
+  EvidenceContextDbVerification,
   EvidenceVerificationRecovery,
   EvaluationRecord,
   EvaluationStatus,

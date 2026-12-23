@@ -6,6 +6,24 @@ export interface ContextBinding {
   policy_bundle?: string;
 }
 
+export interface ContextRequirement {
+  enabled: boolean;
+  binding: ContextBinding | null;
+}
+
+/** Resolve whether the project declares ContextDB and the binding it provides. */
+export function resolveContextRequirement(root: string): ContextRequirement {
+  const binding = resolveContextBinding(root);
+  const projectSection = hasProjectContextDbSection(root);
+  const environmentBinding = Boolean(
+    normalizeOptional(process.env.BSCF_CONTEXTDB_KB),
+  );
+  return {
+    enabled: projectSection || environmentBinding || Boolean(binding),
+    binding,
+  };
+}
+
 /**
  * Resolve the project-wide ContextDB source. Tasks inherit this binding and do
  * not carry an independent policy configuration.
@@ -78,6 +96,15 @@ function readSingleKnowledgeBaseFromEnv(): string | undefined {
     );
   }
   return values[0];
+}
+
+function hasProjectContextDbSection(root: string): boolean {
+  const file = path.join(root, ".bscf", "config.yaml");
+  if (!fs.existsSync(file)) return false;
+  return fs
+    .readFileSync(file, "utf8")
+    .split(/\r?\n/u)
+    .some((line) => /^\s*contextdb:\s*(?:#.*)?$/u.test(line));
 }
 
 function normalizeOptional(value: string | undefined): string | undefined {

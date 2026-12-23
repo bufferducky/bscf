@@ -93,7 +93,13 @@ export function buildEvidenceInput(
     // Lifecycle and delivery results are outputs. Keep the original pending
     // shape in the digest so publishing a verdict does not stale a check.
     context_state: contextState
-      ? { ...contextState, phase: "lifecycle" }
+      ? {
+          ...contextState,
+          phase: "lifecycle",
+          // Connectivity status is verification metadata and must not invalidate
+          // check evidence when verify records an offline cache reuse.
+          offline: { cache_only: false, reason: null },
+        }
       : null,
     receipts: loadKnowledgeReceiptsFile(paths.receipts),
     pins: loadPins(paths.pins),

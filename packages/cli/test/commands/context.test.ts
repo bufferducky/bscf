@@ -176,4 +176,47 @@ describe("context command", () => {
       fs.rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it("rejects empty and optional-only policy bundles during sync", async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-context-invalid-policy-"));
+    const task = path.join(root, ".bscf", "tasks", "12-19-task");
+    fs.mkdirSync(task, { recursive: true });
+    fs.writeFileSync(path.join(task, "task.json"), JSON.stringify({ id: "task-invalid-policy" }));
+    const manifest = path.join(root, "manifest.json");
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(root);
+    try {
+      fs.writeFileSync(
+        manifest,
+        JSON.stringify({
+          documents: [],
+          policy: {
+            schema_version: 1,
+            bundle_id: "empty",
+            digest: "b".repeat(64),
+            rules: [],
+            exceptions: [],
+          },
+        }),
+      );
+      await expect(syncContext({ task, manifest })).rejects.toThrow(/is empty/);
+
+      fs.writeFileSync(
+        manifest,
+        JSON.stringify({
+          documents: [],
+          policy: {
+            schema_version: 1,
+            bundle_id: "optional-only",
+            digest: "b".repeat(64),
+            rules: [{ id: "optional-rule", enforcement: "optional", digest: "c".repeat(64) }],
+            exceptions: [],
+          },
+        }),
+      );
+      await expect(syncContext({ task, manifest })).rejects.toThrow(/has no required rules/);
+    } finally {
+      cwd.mockRestore();
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
 });

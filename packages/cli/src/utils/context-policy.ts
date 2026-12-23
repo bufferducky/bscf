@@ -70,7 +70,7 @@ export function selectPolicyBundle(
         `ContextDB policy bundle '${requestedBundle}' was not found`,
       );
     }
-    return validateSelectedBundle(requestedBundle, selected);
+    return validateSelectedBundle(selected);
   }
   if (groups.size === 0) return null;
   if (groups.size > 1) {
@@ -80,19 +80,12 @@ export function selectPolicyBundle(
         .join(", ")}. Configure contextdb.policy_bundle`,
     );
   }
-  const [bundleId, policies] = [...groups.entries()][0];
-  return validateSelectedBundle(bundleId, policies);
+  const [, policies] = [...groups.entries()][0];
+  return validateSelectedBundle(policies);
 }
 
-function validateSelectedBundle(
-  bundleId: string,
-  policies: PolicyBundle[],
-): PolicyBundle {
-  const bundle = validatePolicyBundleForUse(mergePolicyBundles(policies));
-  if (bundle.rules.length === 0) {
-    throw new Error(`ContextDB policy bundle '${bundleId}' has no rules`);
-  }
-  return bundle;
+function validateSelectedBundle(policies: PolicyBundle[]): PolicyBundle {
+  return validatePolicyBundleForUse(mergePolicyBundles(policies));
 }
 
 function documentContent(value: Record<string, unknown>): string {
