@@ -114,11 +114,19 @@ git status --short
 | `.agents/skills/` | `bscf-spec-bootstrap`、`bscf-brainstorm`、`bscf-continue` 等可调用技能。 |
 | `.codex/hooks.json` | BSCF 注册的项目钩子，启用后可自动提供流程提示与子代理上下文。 |
 
-团队规范由 ContextDB 发布时，在首次运行 `bscf init` 前将知识库写到目标项目的 `.bscf/config.yaml`。已有配置的项目沿用现有绑定。将示例中的 `team-specs` 替换为已发布的知识库名称。
+首次交互运行 `bscf init` 时，BSCF 会询问项目规范来源。选择 ContextDB 后，知识库和策略包输入框预填 `gyl-specs` 与 `supply-backend`，确认后写入目标项目的 `.bscf/config.yaml`。已有配置和已有本地规范的项目沿用现状。
 
 ```yaml
 contextdb:
-  knowledge_base: team-specs
+  knowledge_base: gyl-specs
+  policy_bundle: supply-backend
+```
+
+使用 `--yes` 时不会弹出规范来源选择，默认继续使用本地 `.bscf/spec`。需要在非交互初始化中选择 ContextDB 时，显式传入：
+
+```sh
+bscf init --codex --user your-name --yes \
+  --knowledge-base gyl-specs --policy-bundle supply-backend
 ```
 
 初始化会安装 BSCF 工作流和技能。ContextDB 项目的任务列表可以为空。新成员可以使用 `$bscf-spec-bootstrap` 查看配置，并在第一个开发任务开始时从项目根目录运行以下命令。

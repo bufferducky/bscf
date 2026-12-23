@@ -29,7 +29,13 @@ import {
   type WriteMode,
 } from "../utils/file-writer.js";
 import { emptyTaskJson, type TaskJson } from "../utils/task-json.js";
-import { resolveContextRequirement } from "../utils/context-binding.js";
+import {
+  DEFAULT_CONTEXTDB_KNOWLEDGE_BASE,
+  DEFAULT_CONTEXTDB_POLICY_BUNDLE,
+  resolveContextRequirement,
+  writeProjectContextBinding,
+  type ContextBinding,
+} from "../utils/context-binding.js";
 import {
   detectProjectType,
   detectMonorepo,
@@ -1038,6 +1044,8 @@ interface InitOptions {
   withStatusline?: boolean;
   workflow?: string;
   workflowSource?: string;
+  knowledgeBase?: string;
+  policyBundle?: string;
 }
 
 // Compile-time check: every CliFlag must be a key of InitOptions.
@@ -1121,6 +1129,76 @@ interface InitAnswers {
   existingDirAction?: TemplateStrategy;
 }
 
+interface ContextDbInitAnswers {
+  guidelineSource?: "contextdb" | "local";
+  knowledgeBase?: string;
+  policyBundle?: string;
+}
+
+async function resolveInitContextBinding(
+  options: InitOptions,
+  existing: ContextBinding | null,
+  hasWorkflow: boolean,
+  hasTemplateRequest: boolean,
+): Promise<ContextBinding | null> {
+  if (options.policyBundle && !options.knowledgeBase) {
+    throw new Error("--policy-bundle requires --knowledge-base.");
+  }
+
+  if (options.knowledgeBase) {
+    const policyBundle = options.policyBundle?.trim();
+    return {
+      knowledge_base: options.knowledgeBase.trim(),
+      policy_bundle: policyBundle ?? DEFAULT_CONTEXTDB_POLICY_BUNDLE,
+    };
+  }
+
+  if (existing || hasWorkflow || options.yes || hasTemplateRequest)
+    return existing;
+
+  const answers = await inquirer.prompt<ContextDbInitAnswers>([
+    {
+      type: "list",
+      name: "guidelineSource",
+      message: "Select the project guideline source:",
+      choices: [
+        {
+          name: `ContextDB (${DEFAULT_CONTEXTDB_KNOWLEDGE_BASE} / ${DEFAULT_CONTEXTDB_POLICY_BUNDLE})`,
+          value: "contextdb",
+        },
+        { name: "Local .bscf/spec", value: "local" },
+      ],
+      default: "contextdb",
+    },
+  ]);
+
+  if (answers.guidelineSource !== "contextdb") return null;
+
+  const contextAnswers = await inquirer.prompt<ContextDbInitAnswers>([
+    {
+      type: "input",
+      name: "knowledgeBase",
+      message: "ContextDB knowledge base:",
+      default: DEFAULT_CONTEXTDB_KNOWLEDGE_BASE,
+    },
+    {
+      type: "input",
+      name: "policyBundle",
+      message: "ContextDB policy bundle:",
+      default: DEFAULT_CONTEXTDB_POLICY_BUNDLE,
+    },
+  ]);
+  const knowledgeBase = contextAnswers.knowledgeBase?.trim();
+  const policyBundle = contextAnswers.policyBundle?.trim();
+  if (!knowledgeBase) {
+    throw new Error("ContextDB knowledge base is required.");
+  }
+  return {
+    knowledge_base: knowledgeBase,
+    ...(policyBundle ? { policy_bundle: policyBundle } : {}),
+  };
+}
+
 export async function init(options: InitOptions): Promise<void> {
   if (options.template && !options.registry) {
     throw new Error("--template requires --registry <source>.");
@@ -1143,8 +1221,22 @@ export async function init(options: InitOptions): Promise<void> {
   }
 
   const cwd = process.cwd();
-  const { enabled: contextDbEnabled, binding } = resolveContextRequirement(cwd);
   const hasTemplateRequest = !!options.template || !!options.registry;
+  const initialContext = resolveContextRequirement(cwd);
+  const hasWorkflow = fs.existsSync(path.join(cwd, DIR_NAMES.WORKFLOW));
+  const selectedContextBinding = await resolveInitContextBinding(
+    options,
+    initialContext.binding,
+    hasWorkflow,
+    hasTemplateRequest,
+  );
+  const contextBindingToWrite =
+    (!hasWorkflow && selectedContextBinding) || options.knowledgeBase
+      ? selectedContextBinding
+      : null;
+  const contextDbEnabled =
+    initialContext.enabled || Boolean(selectedContextBinding);
+  const binding = selectedContextBinding;
   if (contextDbEnabled) {
     if (!binding) {
       throw new Error(
@@ -1237,7 +1329,8 @@ export async function init(options: InitOptions): Promise<void> {
     isExistingProject &&
     !options.force &&
     !options.skipExisting &&
-    !hasTemplateRequest
+    !hasTemplateRequest &&
+    !contextBindingToWrite
   ) {
     const reinitDone = await handleReinit(
       cwd,
@@ -1945,6 +2038,18 @@ export async function init(options: InitOptions): Promise<void> {
       remoteSpecPackages,
       workflowMdOverride,
     });
+
+    if (contextBindingToWrite) {
+      writeProjectContextBinding(cwd, contextBindingToWrite);
+      console.log(
+        chalk.blue(
+          `🔗 Configured ContextDB: ${contextBindingToWrite.knowledge_base}` +
+            (contextBindingToWrite.policy_bundle
+              ? ` / ${contextBindingToWrite.policy_bundle}`
+              : ""),
+        ),
+      );
+    }
 
     // Write monorepo packages to config.yaml (non-destructive patch)
     if (monorepoPackages) {

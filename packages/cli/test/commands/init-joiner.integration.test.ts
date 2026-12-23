@@ -14,6 +14,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from "vitest";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import inquirer from "inquirer";
 
 // === External dependency mocks (hoisted by vitest) ===
 
@@ -233,6 +234,81 @@ describe("init() joiner onboarding", () => {
       expect(fs.existsSync(path.join(tmpDir, PATHS.SPEC))).toBe(false);
     },
   );
+
+  it("prompts for ContextDB on a fresh interactive init and writes the selected binding", async () => {
+    vi.mocked(inquirer.prompt)
+      .mockResolvedValueOnce({ guidelineSource: "contextdb" } as never)
+      .mockResolvedValueOnce({
+        knowledgeBase: "team-guidelines",
+        policyBundle: "team-policy",
+      } as never);
+
+    await init({ user: "alice", codex: true });
+
+    const config = fs.readFileSync(
+      path.join(tmpDir, DIR_NAMES.WORKFLOW, "config.yaml"),
+      "utf-8",
+    );
+    expect(config).toContain(
+      "contextdb:\n  knowledge_base: team-guidelines\n  policy_bundle: team-policy",
+    );
+    expect(fs.existsSync(path.join(tmpDir, PATHS.SPEC))).toBe(false);
+    expect(fs.readdirSync(path.join(tmpDir, PATHS.TASKS))).toEqual([]);
+    const firstPrompt = vi.mocked(inquirer.prompt).mock.calls[0]?.[0] as Array<{
+      choices?: Array<{ name: string; value: string }>;
+    }>;
+    expect(firstPrompt[0]?.choices?.[0]?.name).toContain("gyl-specs");
+    expect(firstPrompt[0]?.choices?.[0]?.name).toContain("supply-backend");
+  });
+
+  it("keeps local specs when the interactive source selection chooses local", async () => {
+    vi.mocked(inquirer.prompt).mockResolvedValueOnce({
+      guidelineSource: "local",
+    } as never);
+
+    await init({ user: "alice", codex: true });
+
+    expect(fs.existsSync(path.join(tmpDir, PATHS.SPEC, "backend"))).toBe(true);
+    expect(
+      fs.existsSync(path.join(tmpDir, PATHS.TASKS, "00-bootstrap-guidelines")),
+    ).toBe(true);
+  });
+
+  it("uses explicit ContextDB flags in non-interactive init", async () => {
+    await init({
+      yes: true,
+      user: "alice",
+      codex: true,
+      knowledgeBase: "team-guidelines",
+      policyBundle: "team-policy",
+    });
+
+    const config = fs.readFileSync(
+      path.join(tmpDir, DIR_NAMES.WORKFLOW, "config.yaml"),
+      "utf-8",
+    );
+    expect(config).toContain("knowledge_base: team-guidelines");
+    expect(config).toContain("policy_bundle: team-policy");
+    expect(fs.existsSync(path.join(tmpDir, PATHS.SPEC))).toBe(false);
+  });
+
+  it("allows explicit ContextDB migration on an existing local-spec project", async () => {
+    await init({ yes: true, user: "alice" });
+
+    await init({
+      user: "alice",
+      codex: true,
+      knowledgeBase: "team-guidelines",
+      policyBundle: "team-policy",
+    });
+
+    const config = fs.readFileSync(
+      path.join(tmpDir, DIR_NAMES.WORKFLOW, "config.yaml"),
+      "utf-8",
+    );
+    expect(config).toContain("knowledge_base: team-guidelines");
+    expect(fs.existsSync(path.join(tmpDir, PATHS.SPEC, "backend", "index.md"))).toBe(true);
+  });
 
   it("#2 existing .bscf/ + no .developer → joiner onboarding task created", async () => {
     simulateExistingCheckout();

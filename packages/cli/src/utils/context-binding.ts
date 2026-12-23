@@ -1,5 +1,9 @@
 import fs from "node:fs";
 import path from "node:path";
+import { writeFileAtomic } from "./atomic-write.js";
+
+export const DEFAULT_CONTEXTDB_KNOWLEDGE_BASE = "gyl-specs";
+export const DEFAULT_CONTEXTDB_POLICY_BUNDLE = "supply-backend";
 
 export interface ContextBinding {
   knowledge_base: string;
@@ -9,6 +13,31 @@ export interface ContextBinding {
 export interface ContextRequirement {
   enabled: boolean;
   binding: ContextBinding | null;
+}
+
+/**
+ * Add or replace the project-level ContextDB binding without disturbing the
+ * rest of config.yaml. The caller has already chosen the source explicitly or
+ * through the init prompt, so this helper only persists that decision.
+ */
+export function writeProjectContextBinding(
+  root: string,
+  binding: ContextBinding,
+): void {
+  const file = path.join(root, ".bscf", "config.yaml");
+  const existing = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : "";
+  const section = [
+    "contextdb:",
+    `  knowledge_base: ${binding.knowledge_base}`,
+    ...(binding.policy_bundle
+      ? [`  policy_bundle: ${binding.policy_bundle}`]
+      : []),
+  ].join("\n");
+  const activeSection = /^contextdb:\s*\n(?:^[ \t]+[^\n]*\n?)*/mu;
+  const content = activeSection.test(existing)
+    ? existing.replace(activeSection, `${section}\n`)
+    : `${existing.trimEnd()}\n\n${section}\n`;
+  writeFileAtomic(file, content);
 }
 
 /** Resolve whether the project declares ContextDB and the binding it provides. */

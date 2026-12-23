@@ -95,6 +95,10 @@ session_auto_commit: false
 # The knowledge base is project-wide. If it contains one Policy bundle, BSCF
 # selects that bundle from the synced documents. Set policy_bundle only when
 # the knowledge base contains multiple bundles.
+# Interactive `bscf init` asks for this source on a fresh project. Press Enter
+# to accept the suggested `gyl-specs` and `supply-backend` values, or use
+# `--knowledge-base` and `--policy-bundle` for a non-interactive init.
+# `bscf init --yes` keeps the local-spec path unless those flags are supplied.
 #
 # contextdb:
 #   knowledge_base: your-knowledge-base

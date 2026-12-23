@@ -35,7 +35,7 @@ python3 ./.bscf/scripts/get_context.py
 
 | 使用时机 | 在 Codex 中怎么做 |
 | --- | --- |
-| 第一次加载项目规范 | 使用 `$bscf-spec-bootstrap`，按项目配置读取 ContextDB 或建立本地规范。 |
+| 第一次加载项目规范 | 使用 `$bscf-spec-bootstrap`，按项目配置读取 ContextDB 或建立本地规范。首次交互 `bscf init` 会提示选择规范来源。 |
 | 开始一项需要规划的变更 | 描述目标和验收方式，用 `$bscf-brainstorm` 梳理需求，分别确认建任务和开始实施。 |
 | 继续已有任务 | 给出任务名或目录，使用 `$bscf-continue` 定位下一步。 |
 | 实施完毕，准备交付 | 对照 PRD 和规范审查实际差异，查看测试和验证结果，处理阻塞项。 |

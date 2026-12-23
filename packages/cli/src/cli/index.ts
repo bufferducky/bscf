@@ -110,6 +110,14 @@ program
   )
   .option("-f, --force", "Overwrite existing files without asking")
   .option("-s, --skip-existing", "Skip existing files without asking")
+  .option(
+    "--knowledge-base <name>",
+    "Bind the project to a ContextDB knowledge base",
+  )
+  .option(
+    "--policy-bundle <name>",
+    "ContextDB policy bundle (defaults to supply-backend with --knowledge-base)",
+  )
   .option("--monorepo", "Force monorepo mode")
   .option("--no-monorepo", "Skip monorepo detection")
   .option(
