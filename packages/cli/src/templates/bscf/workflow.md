@@ -42,7 +42,7 @@ python3 ./.bscf/scripts/get_context.py --mode packages   # list packages / layer
 
 ### Task System
 
-Every task has its own directory under `.bscf/tasks/{MM-DD-name}/` holding `task.json`, `prd.md`, optional `design.md`, optional `implement.md`, optional `research/`, and context manifests (`implement.jsonl`, `check.jsonl`) for sub-agent-capable platforms.
+Every task has its own directory under `.bscf/tasks/{MM-DD-name}/` holding `task.json`, `prd.md`, optional `design.md`, optional `implement.md`, optional `research/`, and optional context manifests (`implement.jsonl`, `check.jsonl`) for sub-agents.
 
 ```bash
 # Task lifecycle
@@ -55,10 +55,9 @@ python3 ./.bscf/scripts/task.py list [--mine] [--status <s>]
 python3 ./.bscf/scripts/task.py list-archive
 
 # Code-spec context (injected into implement/check agents via JSONL).
-# `implement.jsonl` / `check.jsonl` are seeded (empty) on `task create` for sub-agent-capable
-# platforms; the AI curates real spec + research entries during planning. `validate` fails
-# and `start` refuses while a seeded manifest is still empty — sub-agents would run with
-# zero spec context. Pass `start --allow-empty-context` when that is intentional.
+# `task create` seeds empty manifests for configured sub-agent platforms, including
+# Codex only when native dispatch is opted in. Curate and validate them before dispatch.
+# Task activation with `task.py start` does not use the manifests.
 python3 ./.bscf/scripts/task.py add-context <name> <action> <file> <reason>
 python3 ./.bscf/scripts/task.py list-context <name> [action]
 python3 ./.bscf/scripts/task.py validate <name>
@@ -175,6 +174,12 @@ Phase 3: Finish  → verify, update spec, commit, and wrap up
 - Complex task: ask whether you may create a BSCF task and enter planning. If the user says no, do not do broad inline implementation; explain, clarify scope, or suggest a smaller split.
 - User approval to create a task is not approval to start implementation. Planning still happens first.
 
+### Dispatch Mode
+
+Codex defaults to `inline`. The main session researches, implements, and checks directly.
+Set `codex.dispatch_mode: auto` in `.bscf/config.yaml` to opt into native Codex sub-agents when project rules allow.
+`bscf-channel` is available for explicit channel work. Both Codex modes use the native workflow without it.
+
 ### Planning Artifacts
 
 - `prd.md` — requirements, constraints, and acceptance criteria. Do not put technical design or execution checklists here.
@@ -211,7 +216,7 @@ Preserve existing task fields and artifacts. If the correct status cannot be det
 - 1.0 Create task `[required · once]` (only after task-creation consent)
 - 1.1 Requirement exploration `[required · repeatable]` (`prd.md`; complex tasks also need `design.md` + `implement.md`)
 - 1.2 Research `[optional · repeatable]`
-- 1.3 Configure context `[required · once]` — Claude Code, Cursor, OpenCode, Codex, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Grok, Kimi Code (sub-agent-dispatch platforms only; inline platforms skip)
+- 1.3 Configure context `[optional · once]` — before delegating implementation or checks
 - 1.4 Activate task `[required · once]` (review gate, then `task.py start`; status → in_progress)
 - 1.5 Completion criteria
 
@@ -221,11 +226,11 @@ Preserve existing task fields and artifacts. If the correct status cannot be det
 Load `bscf-brainstorm`; stay in planning.
 Lightweight: `prd.md` can be enough. Complex: finish `prd.md`, `design.md`, and `implement.md`; ask for review before `task.py start`.
 Multi-deliverable scope: consider a parent task plus independently verifiable child tasks; dependencies must be written in child artifacts, not implied by tree position.
-Sub-agent mode: curate `implement.jsonl` and `check.jsonl` as spec/research manifests before start.
+For delegated work, curate `implement.jsonl` or `check.jsonl` before dispatching the corresponding role.
 [/workflow-state:planning]
 
 <!-- Per-turn breadcrumb: shown throughout Phase 1 when codex.dispatch_mode=inline.
-     Codex-only opt-in alternate to [workflow-state:planning]. The main agent
+     Default Codex alternate to [workflow-state:planning]. The main agent
      edits code directly in Phase 2, so jsonl curation is skipped —
      the inline workflow loads `bscf-before-dev` instead of injecting JSONL
      into a sub-agent. -->
@@ -260,13 +265,13 @@ Record the final verification result before Phase 3.4 manual commit handoff.
 [/workflow-state:in_progress]
 
 <!-- Per-turn breadcrumb: shown while status='in_progress' when
-     codex.dispatch_mode=inline. Codex-only opt-in alternate to
+     codex.dispatch_mode=inline. Default Codex alternate to
      [workflow-state:in_progress]. The main session edits code directly
      instead of dispatching sub-agents. -->
 
 [workflow-state:in_progress-inline]
 Flow: `bscf-before-dev` -> edit -> `bscf-check` -> validation -> `bscf-update-spec` -> commit (Phase 3.4) -> `/bscf:finish-work`.
-Do not dispatch implement/check sub-agents in inline mode.
+Keep research, implementation, and checks in the main session in inline mode.
 Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, plus relevant spec/research loaded by skills.
 For work with a ContextDB binding, run `bscf context sync --ensure --task <task-dir>` before editing or checking. Read pinned ContextDB text using the current `entries[].file` paths from `bscf context check --task <task-dir> --json`. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → verify.
 Record the final verification result before Phase 3.4 manual commit handoff.
@@ -397,7 +402,7 @@ Spawn the research sub-agent:
 
 [codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
 
-Do the research in the main session directly and write findings into `{TASK_DIR}/research/`. `codex-inline` is the explicit mode that keeps work in the main session.
+Do the research in the main session directly and write findings into `{TASK_DIR}/research/`. Inline is the default Codex mode.
 
 [/codex-inline, Kilo, Antigravity, Devin, DeepSeek Harness]
 
@@ -410,13 +415,13 @@ Brainstorm and research can interleave freely — pause to research a technical 
 
 **Key principle**: Research output must be written to files, not left only in the chat. Conversations get compacted; files don't.
 
-#### 1.3 Configure context `[required · once]`
+#### 1.3 Configure context `[optional · once]`
 
 [Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 
-Curate `implement.jsonl` and `check.jsonl` so the Phase 2 sub-agents get the right spec/research context. These files were seeded on `task create` with a single self-describing `_example` line; your job here is to fill in real entries.
+Curate `implement.jsonl` and `check.jsonl` so the Phase 2 sub-agents get the right spec/research context. Create or fill each role’s manifest before dispatching that role. This also works when enabling dispatch after the task was created.
 
-**Location**: `{TASK_DIR}/implement.jsonl` and `{TASK_DIR}/check.jsonl` (already exist).
+**Location**: `{TASK_DIR}/implement.jsonl` and `{TASK_DIR}/check.jsonl`.
 
 **Format**: one JSON object per line — `{"file": "<path>", "reason": "<why>"}`. Paths are repo-root relative.
 
@@ -451,11 +456,9 @@ python3 ./.bscf/scripts/task.py add-context "$TASK_DIR" implement "<path>" "<rea
 python3 ./.bscf/scripts/task.py add-context "$TASK_DIR" check "<path>" "<reason>"
 ```
 
-Delete the seed `_example` line once real entries exist (optional — it's skipped automatically by consumers).
+Remove any legacy `_example` rows when curating a manifest.
 
-Ready gate: both `implement.jsonl` and `check.jsonl` must contain at least one real `{"file": "...", "reason": "..."}` entry before `task.py start`. The seed `_example` row alone is not ready.
-
-Skip this step only when both files already have real curated entries.
+Use `task.py validate` to check the manifests you prepare for dispatch. Task activation is independent of this step.
 
 [/Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 
@@ -473,7 +476,7 @@ After artifact review, flip the task status to `in_progress`:
 python3 ./.bscf/scripts/task.py start <task-dir>
 ```
 
-For lightweight tasks, `prd.md` can be enough. For complex tasks, `prd.md`, `design.md`, and `implement.md` must exist and be reviewed before start. On sub-agent-dispatch platforms, `implement.jsonl` and `check.jsonl` must both have real curated entries before start. Runtime consumers tolerate missing or seed-only manifests for compatibility, but that tolerance is not a planning-ready state.
+A lightweight task can start with `task.json` and `prd.md`. Review `prd.md`, `design.md`, and `implement.md` before starting a complex task. JSONL manifests are prepared before dispatch when needed.
 
 After this command succeeds, the breadcrumb auto-switches to `[workflow-state:in_progress]`, and the rest of Phase 2 / 3 follows.
 
@@ -489,12 +492,6 @@ If `task.py start` errors with a session-identity message (no context key from h
 | `research/` has artifacts (complex tasks) | recommended |
 | `design.md` exists (complex tasks) | ✅ |
 | `implement.md` exists (complex tasks) | ✅ |
-
-[Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
-
-| `implement.jsonl` and `check.jsonl` each contain at least one real curated entry (seed row does not count) | ✅ |
-
-[/Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 
 ---
 

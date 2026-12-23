@@ -1,6 +1,6 @@
 # Change Local Agents
 
-When the user wants to change `bscf-research`, `bscf-implement`, or `bscf-check` behavior, edit platform agent files in the user project.
+When the user wants to change `bscf-research`, `bscf-implement`, or `bscf-check` behavior, edit platform agent files in the user project. Codex uses these roles in the native workflow after an explicit `codex.dispatch_mode: auto` opt-in, subject to project rules.
 
 ## Read These Files First
 

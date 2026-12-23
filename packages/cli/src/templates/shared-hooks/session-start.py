@@ -499,7 +499,7 @@ def _get_task_status(bscf_dir: Path, input_data: dict) -> str:
         else:
             next_bits.append("Planning artifacts are present; ask for review before `task.py start`")
         if not jsonl_ready:
-            next_bits.append("curate `implement.jsonl` and `check.jsonl` before sub-agent mode start")
+            next_bits.append("if delegating, curate the relevant JSONL context before dispatch")
         return (
             f"Status: PLANNING\nTask: {task_title}\n"
             f"Present: {present_line}\n"

@@ -27,6 +27,9 @@ project_doc_fallback_filenames = ["AGENTS.md"]
 # default for multi_agent_v2 is used instead; tune it in your user-level
 # config if needed.
 
+# BSCF defaults to inline. Set codex.dispatch_mode: auto in .bscf/config.yaml
+# to opt into its native agent workflow.
+
 # Pin the subagent recursion depth explicitly instead of relying on Codex's
 # default. #445 removed the per-agent `[features] multi_agent = false` guard
 # (the #240/#241 wait_agent-deadlock structural fix) because native subagent

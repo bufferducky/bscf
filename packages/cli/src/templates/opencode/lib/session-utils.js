@@ -104,7 +104,7 @@ function getTaskStatus(ctx, platformInput = null) {
       nextBits.push("Planning artifacts are present; ask for review before `task.py start`")
     }
     if (!jsonlReady) {
-      nextBits.push("curate `implement.jsonl` and `check.jsonl` before sub-agent mode start")
+      nextBits.push("if delegating, curate the relevant JSONL context before dispatch")
     }
     return `Status: PLANNING\nTask: ${taskTitle}\nPresent: ${presentLine}\nNext-Action: ${nextBits.join("; ")}. Do not enter implementation until the user confirms start.`
   }

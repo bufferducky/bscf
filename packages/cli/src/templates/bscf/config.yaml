@@ -134,14 +134,12 @@ channel:
 #-------------------------------------------------------------------------------
 # Codex (dispatch behavior)
 #-------------------------------------------------------------------------------
-# Codex-only knob; other platforms ignore it. Default ("auto") dispatches
-# bscf-implement / bscf-check / bscf-research sub-agents. This does
-# not rely on inherited parent transcripts: `fork_turns` remains
-# caller-controlled, while Codex's native SubagentStart hook injects task
-# context when trusted and child-side loading remains the fallback when it is
-# unavailable. Set to "inline" only to keep implementation and checks in the
-# main session. "sub-agent" remains a backwards-compatible alias for "auto".
-# Invalid explicit values safely use inline mode.
+# Codex defaults to "inline": the main session researches, implements, and
+# checks directly. Set dispatch_mode to "auto" to opt into native
+# bscf-implement / bscf-check / bscf-research agents when project rules allow.
+# The SubagentStart hook injects task context when available, with
+# child-side loading as a fallback. "sub-agent" is a legacy alias for "auto".
+# Missing or invalid values use inline mode. Other platforms ignore this setting.
 #
 # In "auto" mode, dispatched sub-agents inherit the main session's model
 # unless you pin one. To use a cheaper/faster model for implement/check/
@@ -151,7 +149,7 @@ channel:
 # `bscf update` preserves your edits across regeneration.
 #
 # codex:
-#   dispatch_mode: auto  # or "inline"; legacy alias: "sub-agent"
+#   dispatch_mode: inline  # default; set to "auto" to opt in
 
 #-------------------------------------------------------------------------------
 # Sub-agent context injection limits

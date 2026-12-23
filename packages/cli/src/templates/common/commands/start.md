@@ -55,4 +55,6 @@ From Step 1 you know the current task and status. Check the task directory:
 | Stuck / fixed same bug multiple times | `bscf-break-loop` |
 | Learned something worth capturing | `bscf-update-spec` |
 
+Codex defaults to inline. The main session uses the skills above and can start a lightweight task with `task.json` and `prd.md`. Native sub-agent dispatch is available with explicit `codex.dispatch_mode: auto` when project rules allow it. Prepare JSONL context only for delegation.
+
 Full rules + anti-rationalization table in `.bscf/workflow.md`.

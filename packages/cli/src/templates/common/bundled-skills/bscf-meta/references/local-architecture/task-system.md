@@ -87,7 +87,7 @@ If the platform or shell environment has no stable session identity, `task.py st
 
 ## JSONL Context
 
-`implement.jsonl` and `check.jsonl` are context manifests for sub-agents to read first. They do not replace `implement.md`; `implement.md` is the human-readable execution plan.
+`implement.jsonl` and `check.jsonl` provide context for delegated work. The default Codex inline workflow starts a lightweight task with `task.json` and `prd.md`. Prepare manifests before delegation. Complex tasks use `implement.md` as the execution plan.
 
 Format:
 

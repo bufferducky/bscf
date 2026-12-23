@@ -6546,7 +6546,7 @@ print(json.dumps({
     const py = injectWorkflowStateScript ?? "";
     expect(py).toContain("def _resolve_codex_dispatch_mode(");
     const cascadeOccurrences = (
-      py.match(/elif cfg_mode in \("auto", "sub-agent"\):/g) ?? []
+      py.match(/in \("auto", "sub-agent"\):/g) ?? []
     ).length;
     expect(cascadeOccurrences).toBe(1);
   });
@@ -6734,7 +6734,7 @@ print(json.dumps({
     const ctx = parsed.hookSpecificOutput.additionalContext;
     expect(parsed.hookSpecificOutput.hookEventName).toBe("UserPromptSubmit");
     expect(ctx).not.toContain("<sub-agent-notice>");
-    expect(ctx).toContain("<codex-mode>auto:");
+    expect(ctx).toContain("<codex-mode>inline:");
     expect(ctx.indexOf("</codex-mode>")).toBeLessThan(
       ctx.indexOf("<workflow-state>"),
     );
@@ -6981,55 +6981,83 @@ print(json.dumps({
     }
   });
 
-  it("[issue-373] task.py create does NOT seed jsonl for Codex inline mode", () => {
-    setupTaskRepo();
-    fs.mkdirSync(path.join(tmpDir, ".codex"), { recursive: true });
-    writeConfigYaml("codex:\n  dispatch_mode: inline\n");
-    const taskScriptPath = path.join(tmpDir, ".bscf", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "codex inline task" --description "regression fixture" --slug codex-inline-task --assignee test-dev`,
-      { cwd: tmpDir, encoding: "utf-8" },
-    );
+  it.each(["", "codex:\n  dispatch_mode: inline\n"])(
+    "[issue-373] a Codex inline task starts with only task.json and prd.md (config: %j)",
+    (config) => {
+      setupTaskRepo();
+      fs.mkdirSync(path.join(tmpDir, ".codex"), { recursive: true });
+      if (config) writeConfigYaml(config);
+      const taskScriptPath = path.join(tmpDir, ".bscf", "scripts", "task.py");
+      execSync(
+        `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "codex inline task" --description "regression fixture" --slug codex-inline-task --assignee test-dev`,
+        { cwd: tmpDir, encoding: "utf-8" },
+      );
 
-    const taskDir = path.join(
-      tmpDir,
-      ".bscf",
-      "tasks",
-      fs
-        .readdirSync(path.join(tmpDir, ".bscf", "tasks"))
-        .find((d) => d.includes("codex-inline-task")) as string,
-    );
-    expect(fs.existsSync(path.join(taskDir, "implement.jsonl"))).toBe(false);
-    expect(fs.existsSync(path.join(taskDir, "check.jsonl"))).toBe(false);
-  });
+      const taskDir = path.join(
+        tmpDir,
+        ".bscf",
+        "tasks",
+        fs
+          .readdirSync(path.join(tmpDir, ".bscf", "tasks"))
+          .find((d) => d.includes("codex-inline-task")) as string,
+      );
+      const createdFiles = fs.readdirSync(taskDir);
+      expect(createdFiles).toContain("prd.md");
+      expect(createdFiles).toContain("task.json");
+      expect(createdFiles).not.toContain("implement.jsonl");
+      expect(createdFiles).not.toContain("check.jsonl");
+      // Start a minimal task record without the generated bookkeeping files.
+      for (const file of createdFiles) {
+        if (file !== "prd.md" && file !== "task.json") {
+          fs.rmSync(path.join(taskDir, file), { recursive: true });
+        }
+      }
+      const result = spawnSync(pythonCmd, [taskScriptPath, "start", taskDir], {
+        cwd: tmpDir,
+        encoding: "utf-8",
+        env: sessionEnv({ BSCF_CONTEXT_ID: "codex_inline" }),
+      });
+      expect(result.status).toBe(0);
+      const task = JSON.parse(
+        fs.readFileSync(path.join(taskDir, "task.json"), "utf-8"),
+      ) as { status: string };
+      expect(task.status).toBe("in_progress");
+      expect(fs.readdirSync(taskDir).sort()).toEqual(["prd.md", "task.json"]);
+    },
+  );
 
-  it("[issue-373] task.py create creates empty jsonl when Codex explicitly uses sub-agent dispatch", () => {
-    setupTaskRepo();
-    fs.mkdirSync(path.join(tmpDir, ".codex"), { recursive: true });
-    writeProjectFile(
-      path.join(".bscf", "config.yaml"),
-      "codex:\n  dispatch_mode: sub-agent  # opt into bscf-* sub-agents\n",
-    );
-    const taskScriptPath = path.join(tmpDir, ".bscf", "scripts", "task.py");
-    execSync(
-      `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "codex subagent task" --description "regression fixture" --slug codex-subagent-task --assignee test-dev`,
-      { cwd: tmpDir, encoding: "utf-8" },
-    );
+  it.each(["auto", "sub-agent"])(
+    "[issue-373] task.py create seeds manifests for explicit Codex %s",
+    (mode) => {
+      setupTaskRepo();
+      fs.mkdirSync(path.join(tmpDir, ".codex"), { recursive: true });
+      writeProjectFile(
+        path.join(".bscf", "config.yaml"),
+        `codex:\n  dispatch_mode: ${mode}  # opt into bscf-* sub-agents\n`,
+      );
+      const taskScriptPath = path.join(tmpDir, ".bscf", "scripts", "task.py");
+      execSync(
+        `${pythonCmd} ${JSON.stringify(taskScriptPath)} create "codex subagent task" --description "regression fixture" --slug codex-subagent-task --assignee test-dev`,
+        { cwd: tmpDir, encoding: "utf-8" },
+      );
 
-    const taskDir = path.join(
-      tmpDir,
-      ".bscf",
-      "tasks",
-      fs
-        .readdirSync(path.join(tmpDir, ".bscf", "tasks"))
-        .find((d) => d.includes("codex-subagent-task")) as string,
-    );
-    for (const jsonlName of ["implement.jsonl", "check.jsonl"]) {
-      const jsonlPath = path.join(taskDir, jsonlName);
-      expect(fs.existsSync(jsonlPath), `${jsonlName} should exist`).toBe(true);
-      expect(fs.readFileSync(jsonlPath, "utf-8"), jsonlName).toBe("");
-    }
-  });
+      const taskDir = path.join(
+        tmpDir,
+        ".bscf",
+        "tasks",
+        fs
+          .readdirSync(path.join(tmpDir, ".bscf", "tasks"))
+          .find((d) => d.includes("codex-subagent-task")) as string,
+      );
+      for (const jsonlName of ["implement.jsonl", "check.jsonl"]) {
+        const jsonlPath = path.join(taskDir, jsonlName);
+        expect(fs.existsSync(jsonlPath), `${jsonlName} should exist`).toBe(
+          true,
+        );
+        expect(fs.readFileSync(jsonlPath, "utf-8"), jsonlName).toBe("");
+      }
+    },
+  );
 
   it("[init-context-removal] task.py init-context is deprecated with clear pointer to planning artifacts", () => {
     setupTaskRepo();
@@ -7116,7 +7144,7 @@ print(len(entries))
     expect(result.status).toBe(1);
     expect(result.stdout).toContain("0 curated entries");
     expect(result.stdout).toContain("add-context");
-    expect(result.stdout).toContain("--allow-empty-context");
+    expect(result.stdout).toContain("Task activation is independent");
   });
 
   describe("[validation-preflight] task.py validate vs PR preflight contract", () => {
@@ -7190,7 +7218,7 @@ print(len(entries))
         "check.jsonl: ✗ (0 curated entries — sub-agents would get zero spec context)",
       );
       expect(result.stdout).toContain("add-context <task> implement");
-      expect(result.stdout).toContain("--allow-empty-context");
+      expect(result.stdout).toContain("Task activation is independent");
     });
 
     it("passes for curated entries pointing at real files", () => {
@@ -7288,14 +7316,21 @@ print(len(entries))
     });
   });
 
-  describe("[#573] task.py start seed-only context gate", () => {
+  describe("task.py start accepts optional agent manifests", () => {
     const curatedRow =
       '{"file":".bscf/spec/guides/index.md","reason":"guideline"}\n';
 
-    function writeManifests(implement: string | null, check: string | null): void {
+    function writeManifests(
+      implement: string | null,
+      check: string | null,
+    ): void {
       const taskDir = path.join(tmpDir, ".bscf", "tasks", "issue-106");
       if (implement !== null) {
-        fs.writeFileSync(path.join(taskDir, "implement.jsonl"), implement, "utf-8");
+        fs.writeFileSync(
+          path.join(taskDir, "implement.jsonl"),
+          implement,
+          "utf-8",
+        );
       }
       if (check !== null) {
         fs.writeFileSync(path.join(taskDir, "check.jsonl"), check, "utf-8");
@@ -7317,41 +7352,29 @@ print(len(entries))
       );
     }
 
-    it("blocks start when seeded manifests have zero curated entries", () => {
+    it.each([
+      ["absent", null, null],
+      ["seeded empty", "", ""],
+      ["partly curated", curatedRow, ""],
+      ["legacy placeholder", "", '{"_example":"seed row"}\n'],
+    ])(
+      "starts with %s manifests even in explicit auto mode",
+      (_, implement, check) => {
+        setupTaskRepo();
+        writeConfigYaml("codex:\n  dispatch_mode: auto\n");
+        writeManifests(implement, check);
+        const result = runStart();
+        expect(result.status).toBe(0);
+        expect(result.stdout).toContain("Current task set to");
+      },
+    );
+
+    it("keeps accepting the legacy --allow-empty-context flag", () => {
       setupTaskRepo();
       writeManifests("", "");
-      const r = runStart();
-      expect(r.status).toBe(1);
-      expect(r.stdout).toContain("no curated entries");
-      expect(r.stdout).toContain("add-context");
-      expect(r.stdout).toContain("--allow-empty-context");
-      expect(r.stdout).not.toContain("Current task set to");
-    });
-
-    it("names only the manifest that is actually empty", () => {
-      setupTaskRepo();
-      writeManifests(curatedRow, "");
-      const r = runStart();
-      expect(r.status).toBe(1);
-      expect(r.stdout).toContain("check.jsonl has no curated entries");
-      expect(r.stdout).not.toContain("implement.jsonl and check.jsonl");
-    });
-
-    it("--allow-empty-context bypasses the gate", () => {
-      setupTaskRepo();
-      writeManifests("", "");
-      const r = runStart("--allow-empty-context");
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain("Current task set to");
-    });
-
-    it("does not gate when manifests are absent (agent-less platform)", () => {
-      // `create` seeds the manifests only on sub-agent-capable platforms;
-      // absence means no sub-agent will ever read them.
-      setupTaskRepo();
-      const r = runStart();
-      expect(r.status).toBe(0);
-      expect(r.stdout).toContain("Current task set to");
+      const result = runStart("--allow-empty-context");
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain("Current task set to");
     });
 
     it("starts normally once both manifests are curated", () => {
@@ -7516,7 +7539,7 @@ print(len(entries))
     }
   });
 
-  it("[workflow-state-r2] template workflow.md [workflow-state:planning] mentions artifact gates + required jsonl curation", () => {
+  it("[workflow-state-r2] planning keeps artifact review and moves curation to dispatch", () => {
     const wf = templateWorkflowMd();
     const match = wf.match(
       /\[workflow-state:planning\]([\s\S]*?)\[\/workflow-state:planning\]/,
@@ -7528,24 +7551,14 @@ print(len(entries))
       /Complex: finish `prd\.md`, `design\.md`, and `implement\.md`/,
     );
     expect(body).toContain(
-      "curate `implement.jsonl` and `check.jsonl` as spec/research manifests before start",
+      "curate `implement.jsonl` or `check.jsonl` before dispatching the corresponding role",
     );
   });
 
-  it("[#292] workflow and brainstorm templates treat seed-only jsonl as not planning-ready", () => {
+  it("workflow and brainstorm templates keep JSONL context optional at activation", () => {
     const wf = templateWorkflowMd();
-    expect(wf).not.toContain("seed-only manifests are tolerated by consumers");
-    expect(wf).not.toContain(
-      "curated when extra spec or research context is needed",
-    );
     expect(wf).toContain(
-      'Ready gate: both `implement.jsonl` and `check.jsonl` must contain at least one real `{"file": "...", "reason": "..."}` entry before `task.py start`.',
-    );
-    expect(wf).toContain(
-      "Runtime consumers tolerate missing or seed-only manifests for compatibility, but that tolerance is not a planning-ready state.",
-    );
-    expect(wf).toContain(
-      "`implement.jsonl` and `check.jsonl` each contain at least one real curated entry (seed row does not count)",
+      "A lightweight task can start with `task.json` and `prd.md`.",
     );
 
     const templateRoot = path.join(
@@ -7565,7 +7578,7 @@ print(len(entries))
         "utf-8",
       );
       expect(content, relativePath).toContain(
-        "Sub-agent-dispatch tasks have real curated entries in both `implement.jsonl` and `check.jsonl`; seed-only manifests are not ready.",
+        "`task.py start` works without JSONL manifests.",
       );
     }
   });
@@ -7751,9 +7764,10 @@ print(len(entries))
     expect(output).not.toContain("before-dev takes under a minute");
   });
 
-  it("[workflow-v2] step 2.1 for Codex describes native hook injection with child-side fallback", () => {
+  it("[workflow-v2] step 2.1 for Codex auto describes native hook injection with child-side fallback", () => {
     writeBscfScripts();
     writeProjectFile(path.join(".bscf", ".developer"), "name=test\n");
+    writeConfigYaml("codex:\n  dispatch_mode: auto\n");
     writeProjectFile(
       path.join(".bscf", "workflow.md"),
       templateWorkflowMd(),
@@ -8024,19 +8038,11 @@ print(len(entries))
     writeProjectFile(path.join(".bscf", "config.yaml"), content);
   }
 
-  it("[issue-codex-dispatch-mode] codex breadcrumb defaults to native auto dispatch when config absent", () => {
+  it("[issue-codex-dispatch-mode] codex breadcrumb defaults to inline when config is absent", () => {
     setupTaskRepo();
     writeSessionContext("codex_workflow-a", ".bscf/tasks/issue-106");
     const codexHookPath = writeCodexInjectHook();
-    writeProjectFile(
-      path.join(".bscf", "workflow.md"),
-      "[workflow-state:in_progress]\n" +
-        "DISPATCH the bscf-implement / bscf-check sub-agents.\n" +
-        "[/workflow-state:in_progress]\n" +
-        "[workflow-state:in_progress-inline]\n" +
-        "MAIN SESSION edits code via bscf-before-dev directly.\n" +
-        "[/workflow-state:in_progress-inline]\n",
-    );
+    writeWorkflowMd(templateWorkflowMd());
 
     const parsed = JSON.parse(
       runPython(
@@ -8045,8 +8051,12 @@ print(len(entries))
       ),
     ) as { hookSpecificOutput: { additionalContext: string } };
     const ctx = parsed.hookSpecificOutput.additionalContext;
-    expect(ctx).toContain("DISPATCH the bscf-implement");
-    expect(ctx).not.toContain("MAIN SESSION edits code");
+    expect(ctx).toContain("<codex-mode>inline:");
+    expect(ctx).toContain("bscf-before-dev");
+    expect(ctx).toContain("bscf-check");
+    expect(ctx).not.toContain("bscf-implement");
+    expect(ctx).not.toContain("bscf-research");
+    expect(ctx).not.toContain("bscf-channel");
   });
 
   it("[issue-codex-dispatch-mode] codex breadcrumb routes to plain status when codex.dispatch_mode=sub-agent", () => {
@@ -8207,9 +8217,7 @@ print(len(entries))
     ) as Record<string, string>;
     expect(result.codex_inline).toBe("in_progress-inline");
     expect(result.codex_subagent).toBe("in_progress");
-    // Default for Codex is native auto dispatch; only explicit inline swaps
-    // to the main-session breadcrumb.
-    expect(result.codex_missing).toBe("in_progress");
+    expect(result.codex_missing).toBe("in_progress-inline");
     expect(result.claude_inline).toBe("in_progress");
   });
 
@@ -8295,7 +8303,7 @@ print(len(entries))
         .filter((l) => l.startsWith("{"))
         .pop() ?? "{}",
     ) as Record<string, string>;
-    expect(result.codex_default).toBe("codex-sub-agent");
+    expect(result.codex_default).toBe("codex-inline");
     expect(result.codex_explicit_auto).toBe("codex-sub-agent");
     expect(result.codex_explicit_subagent).toBe("codex-sub-agent");
     expect(result.codex_inline).toBe("codex-inline");
@@ -8328,7 +8336,7 @@ print(len(entries))
       "[workflow-state:in_progress]\nDISPATCH the bscf-implement.\n[/workflow-state:in_progress]\n[workflow-state:in_progress-inline]\nMAIN SESSION inline edit.\n[/workflow-state:in_progress-inline]\n",
     );
 
-    // Default (no config.yaml) → native auto-dispatch banner.
+    // Without dispatch configuration, the banner announces inline.
     const defaultRun = JSON.parse(
       runPython(
         codexHookPath,
@@ -8336,20 +8344,24 @@ print(len(entries))
       ),
     ) as { hookSpecificOutput: { additionalContext: string } };
     expect(defaultRun.hookSpecificOutput.additionalContext).toContain(
-      "<codex-mode>auto: implement/check work defaults to BSCF sub-agents; native Codex context injection is preferred and child-side loading is the fallback. The main session still coordinates, clarifies, updates specs, commits, and finishes.</codex-mode>",
+      "<codex-mode>inline:",
     );
 
-    // Legacy sub-agent alias → the auto-dispatch banner.
-    writeConfigYaml("codex:\n  dispatch_mode: sub-agent\n");
-    const subAgentRun = JSON.parse(
-      runPython(
-        codexHookPath,
-        JSON.stringify({ cwd: tmpDir, session_id: "workflow-a" }),
-      ),
-    ) as { hookSpecificOutput: { additionalContext: string } };
-    expect(subAgentRun.hookSpecificOutput.additionalContext).toContain(
-      "<codex-mode>auto: implement/check work defaults to BSCF sub-agents; native Codex context injection is preferred and child-side loading is the fallback. The main session still coordinates, clarifies, updates specs, commits, and finishes.</codex-mode>",
-    );
+    for (const mode of ["auto", "sub-agent"]) {
+      writeConfigYaml(`codex:\n  dispatch_mode: ${mode}\n`);
+      const result = JSON.parse(
+        runPython(
+          codexHookPath,
+          JSON.stringify({ cwd: tmpDir, session_id: "workflow-a" }),
+        ),
+      ) as { hookSpecificOutput: { additionalContext: string } };
+      expect(result.hookSpecificOutput.additionalContext).toContain(
+        "<codex-mode>auto:",
+      );
+      expect(result.hookSpecificOutput.additionalContext).toContain(
+        "native Codex context injection is preferred and child-side loading is the fallback",
+      );
+    }
   });
 
   it("[issue-codex-dispatch-mode] non-codex hook does NOT inject <codex-mode> banner", () => {
