@@ -1,17 +1,32 @@
 ---
 name: bscf-spec-bootstrap
-description: "Bootstrap project-specific BSCF coding specs with a platform-neutral single-agent workflow. Use when creating or refreshing .bscf/spec guidelines, analyzing a codebase with GitNexus, ABCoder, or source inspection, decomposing package/layer spec work, and writing real codebase-backed spec docs without placeholder text."
+description: "Find the project's BSCF guideline source. Use when onboarding, loading published ContextDB guidelines, or building local guidelines from the codebase for a project that uses local specs."
 ---
 
 # BSCF Spec Bootstrap
 
-For tasks with a ContextDB binding, bind the published guidelines from the
-configured knowledge base with `bscf context sync --ensure` and keep the local spec directory
-for workflow pointers. Apply the remaining steps only to projects using local specs.
+Read `.bscf/config.yaml` from the BSCF project root before choosing a workflow.
+Use the configured `contextdb.knowledge_base` and optional
+`contextdb.policy_bundle`. BSCF also accepts `BSCF_CONTEXTDB_KB` as a fallback
+when the project does not specify a knowledge base.
+
+## ContextDB projects
+
+1. Read `.bscf/workflow.md` and select the development task you intend to work
+   on. If onboarding before the first task, show the developer the configured
+   knowledge base and use the normal BSCF workflow when work begins.
+2. From the project root, run `bscf context sync --ensure --task "<task-dir>" --json`.
+3. Run `bscf context check --task "<task-dir>" --json` and open the relevant
+   pinned guidelines at the returned `entries[].file` paths.
+4. Resolve missing configuration or sync errors before work begins. Use
+   `.bscf/spec/` for BSCF runtime documentation and workflow pointers only.
+   Keep published development rules in ContextDB and skip the local workflow below.
+
+## Projects using local specs
 
 Use this skill to create or refresh `.bscf/spec/` guidelines from the real codebase. One capable agent owns the full loop: analyze the repository, choose the spec boundaries, write the docs, and verify the result. The workflow does not depend on a specific host, CLI, or agent brand.
 
-## Workflow
+### Workflow
 
 1. Confirm BSCF is initialized and inspect the current `.bscf/spec/` tree.
 2. Analyze the repository architecture with the best available tools: GitNexus, ABCoder, language tooling, and direct source reads.
@@ -19,7 +34,7 @@ Use this skill to create or refresh `.bscf/spec/` guidelines from the real codeb
 4. Fill or reshape the spec files with concrete patterns, file paths, examples, and anti-patterns from the project.
 5. Verify that the final specs are internally consistent and contain no template placeholders.
 
-## Reference Routing
+### Reference Routing
 
 | Need | Read |
 |------|------|
@@ -28,7 +43,7 @@ Use this skill to create or refresh `.bscf/spec/` guidelines from the real codeb
 | Writing high-signal BSCF spec files | [references/spec-writing.md](references/spec-writing.md) |
 | GitNexus and ABCoder MCP setup | [references/mcp-setup.md](references/mcp-setup.md) |
 
-## Operating Rules
+### Operating Rules
 
 - Treat templates as starting points, not contracts. Delete, rename, split, or add spec files when the repository calls for it.
 - Prefer source-backed rules over generic advice. Every important recommendation should point at a real file or repeated local pattern.
@@ -36,7 +51,7 @@ Use this skill to create or refresh `.bscf/spec/` guidelines from the real codeb
 - Do not write platform-specific instructions unless the target project already standardizes on that platform.
 - Do not leave placeholder text, empty headings, or copied boilerplate in `.bscf/spec/`.
 
-## Done Criteria
+### Done Criteria
 
 - `.bscf/spec/` describes the project as it exists now.
 - Each relevant package or layer has practical coding guidance with real examples.

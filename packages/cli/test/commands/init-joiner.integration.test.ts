@@ -1,11 +1,12 @@
 /**
  * Integration tests for the joiner-onboarding branch of init().
  *
- * Covers the three-branch dispatch:
+ * Covers the three-branch dispatch for local-spec projects:
  *   no .bscf/                        → creator bootstrap task
  *   .bscf/ exists, .developer missing → joiner onboarding task
  *   both exist                           → no task created
  *
+ * Also covers ContextDB initialization, retry, and onboarding.
  * Uses the same fs-temp-dir + hoisted-mock approach as init.integration.test.ts.
  */
 
@@ -45,6 +46,8 @@ describe("init() joiner onboarding", () => {
 
   beforeEach(() => {
     tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-joiner-int-"));
+    vi.stubEnv("BSCF_CONTEXTDB_KB", undefined);
+    vi.stubEnv("BSCF_CONTEXTDB_POLICY_BUNDLE", undefined);
     vi.spyOn(process, "cwd").mockReturnValue(tmpDir);
     vi.spyOn(console, "log").mockImplementation(noop);
     vi.spyOn(console, "warn").mockImplementation(noop);
@@ -58,6 +61,7 @@ describe("init() joiner onboarding", () => {
 
   afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllEnvs();
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
@@ -107,6 +111,128 @@ describe("init() joiner onboarding", () => {
     const joiner = path.join(tmpDir, PATHS.TASKS, "00-join-alice");
     expect(fs.existsSync(joiner)).toBe(false);
   });
+
+  function writeContextDbConfig(): string {
+    const configPath = path.join(tmpDir, DIR_NAMES.WORKFLOW, "config.yaml");
+    fs.mkdirSync(path.dirname(configPath), { recursive: true });
+    fs.writeFileSync(
+      configPath,
+      "contextdb:\n  knowledge_base: team-guidelines\n  policy_bundle: team-policy\n",
+    );
+    return configPath;
+  }
+
+  it("initializes from a preconfigured ContextDB source without a local spec picker or bootstrap task", async () => {
+    const configPath = writeContextDbConfig();
+    const projectConfig = fs.readFileSync(configPath, "utf-8");
+
+    await init({ user: "alice", codex: true });
+
+    expect(fs.readFileSync(configPath, "utf-8")).toBe(projectConfig);
+    expect(fs.existsSync(path.join(tmpDir, PATHS.SPEC))).toBe(false);
+    expect(fs.readdirSync(path.join(tmpDir, PATHS.TASKS))).toEqual([]);
+    expect(
+      fs.existsSync(path.join(tmpDir, PATHS.SCRIPTS, "init_developer.py")),
+    ).toBe(true);
+    const skill = fs.readFileSync(
+      path.join(tmpDir, ".agents/skills/bscf-spec-bootstrap/SKILL.md"),
+      "utf-8",
+    );
+    expect(skill).toContain("contextdb.knowledge_base");
+    expect(skill).toContain("bscf context sync --ensure");
+    expect(skill).toContain("entries[].file");
+  });
+
+  it("preserves the ContextDB configuration and skips per-package specs during forced monorepo init", async () => {
+    const configPath = writeContextDbConfig();
+    const rootPackage = { private: true, workspaces: ["apps/*"] };
+    const appDir = path.join(tmpDir, "apps", "web");
+    fs.mkdirSync(appDir, { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, "package.json"),
+      JSON.stringify(rootPackage),
+    );
+    fs.writeFileSync(path.join(appDir, "package.json"), '{"name":"web"}');
+
+    await init({
+      yes: true,
+      user: "alice",
+      codex: true,
+      force: true,
+      monorepo: true,
+    });
+
+    const config = fs.readFileSync(configPath, "utf-8");
+    expect(config).toContain(
+      "contextdb:\n  knowledge_base: team-guidelines\n  policy_bundle: team-policy",
+    );
+    expect(config).toContain("packages:");
+    expect(fs.existsSync(path.join(tmpDir, PATHS.SPEC))).toBe(false);
+    expect(fs.readdirSync(path.join(tmpDir, PATHS.TASKS))).toEqual([]);
+  });
+
+  it("uses the ContextDB environment binding for a fresh checkout", async () => {
+    vi.stubEnv("BSCF_CONTEXTDB_KB", "team-guidelines");
+
+    await init({ yes: true, user: "alice", codex: true });
+
+    expect(fs.existsSync(path.join(tmpDir, PATHS.SPEC))).toBe(false);
+    expect(fs.readdirSync(path.join(tmpDir, PATHS.TASKS))).toEqual([]);
+  });
+
+  it("completes an interrupted ContextDB init that only installed scripts", async () => {
+    writeContextDbConfig();
+    const developerScript = path.join(
+      tmpDir,
+      PATHS.SCRIPTS,
+      "init_developer.py",
+    );
+    fs.mkdirSync(path.dirname(developerScript), { recursive: true });
+    fs.writeFileSync(developerScript, "");
+
+    await init({ yes: true, user: "alice", codex: true });
+
+    expect(fs.existsSync(path.join(tmpDir, PATHS.WORKFLOW_GUIDE_FILE))).toBe(
+      true,
+    );
+    expect(fs.readdirSync(path.join(tmpDir, PATHS.TASKS))).toEqual([]);
+  });
+
+  it("rejects a local spec registry request when ContextDB supplies guidelines", async () => {
+    writeContextDbConfig();
+
+    await expect(
+      init({ yes: true, user: "alice", registry: "gh:example/team/specs" }),
+    ).rejects.toThrow("Run bscf init without --template or --registry");
+
+    expect(fs.existsSync(path.join(tmpDir, PATHS.SPEC))).toBe(false);
+    expect(fs.existsSync(path.join(tmpDir, PATHS.TASKS))).toBe(false);
+  });
+
+  it.each([false, true])(
+    "onboards a new developer with ContextDB guidance in an initialized checkout with no tasks (force: %s)",
+    async (force) => {
+      writeContextDbConfig();
+      await init({ yes: true, user: "alice", codex: true });
+
+      // Re-run as the existing developer, then simulate a clone without identity.
+      const developerFile = path.join(tmpDir, PATHS.DEVELOPER_FILE);
+      fs.writeFileSync(developerFile, "alice\n");
+      await init({ yes: true, user: "alice", codex: true, force: true });
+      fs.unlinkSync(developerFile);
+      await init({ yes: true, user: "bob", codex: true, force });
+
+      const tasksDir = path.join(tmpDir, PATHS.TASKS);
+      expect(fs.readdirSync(tasksDir)).toEqual(["00-join-bob"]);
+      const prd = fs.readFileSync(
+        path.join(tasksDir, "00-join-bob", FILE_NAMES.PRD),
+        "utf-8",
+      );
+      expect(prd).toContain("bscf context sync --ensure --task <task-dir>");
+      expect(prd).toContain("bscf context check --task <task-dir>");
+      expect(fs.existsSync(path.join(tmpDir, PATHS.SPEC))).toBe(false);
+    },
+  );
 
   it("#2 existing .bscf/ + no .developer → joiner onboarding task created", async () => {
     simulateExistingCheckout();

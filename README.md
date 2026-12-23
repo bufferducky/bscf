@@ -29,13 +29,13 @@ bscf init --codex --user your-name --yes
 python3 ./.bscf/scripts/get_context.py
 ```
 
-在目标项目中新开 Codex 会话。第一次接入时，处理 `00-bootstrap-guidelines` 引导任务，先写下这个仓库真实使用的目录约定、测试命令或审查规则，再挑一个小改动开始练习。 [初始化和首次任务](QUICKSTART.md)
+在目标项目中新开 Codex 会话。使用本地规范的项目从 `00-bootstrap-guidelines` 开始，记录仓库实际使用的目录约定、测试命令或审查规则。配置了 ContextDB 的项目从第一个开发任务开始同步已发布的规范。 [初始化和首次任务](QUICKSTART.md)
 
 ### 按使用时机找入口
 
 | 使用时机 | 在 Codex 中怎么做 |
 | --- | --- |
-| 第一次维护项目规范 | 使用 `$bscf-spec-bootstrap`，请助手从已有代码和检查脚本提炼规范。 |
+| 第一次加载项目规范 | 使用 `$bscf-spec-bootstrap`，按项目配置读取 ContextDB 或建立本地规范。 |
 | 开始一项需要规划的变更 | 描述目标和验收方式，用 `$bscf-brainstorm` 梳理需求，分别确认建任务和开始实施。 |
 | 继续已有任务 | 给出任务名或目录，使用 `$bscf-continue` 定位下一步。 |
 | 实施完毕，准备交付 | 对照 PRD 和规范审查实际差异，查看测试和验证结果，处理阻塞项。 |

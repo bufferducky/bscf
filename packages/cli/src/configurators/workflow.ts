@@ -56,6 +56,8 @@ interface DocDefinition {
 export interface WorkflowOptions {
   /** Detected or specified project type */
   projectType: ProjectType;
+  /** The project's ContextDB binding supplies development guidelines. */
+  contextDbEnabled?: boolean;
   /** Skip creating local spec templates (when using remote template) — single-repo mode */
   skipSpecTemplates?: boolean;
   /** Detected monorepo packages (enables monorepo spec creation) */
@@ -152,11 +154,11 @@ export async function createWorkflowStructure(
     gitignoreTemplate,
   );
 
-  // Copy config.yaml from templates
-  await writeFile(
-    path.join(cwd, DIR_NAMES.WORKFLOW, "config.yaml"),
-    configYamlTemplate,
-  );
+  // Preserve the configuration that provided the ContextDB binding.
+  const configPath = path.join(cwd, DIR_NAMES.WORKFLOW, "config.yaml");
+  if (!options?.contextDbEnabled || !fs.existsSync(configPath)) {
+    await writeFile(configPath, configYamlTemplate);
+  }
 
   // Ensure project-root .gitattributes carries the journal merge=union rule
   // (additive-only — never overwrites a user's existing file wholesale).
@@ -182,6 +184,8 @@ export async function createWorkflowStructure(
 
   // Create tasks/ directory
   ensureDir(path.join(cwd, PATHS.TASKS));
+
+  if (options?.contextDbEnabled) return;
 
   // Create spec templates based on project type
   // These are NOT dogfooded - they are generic templates for new projects

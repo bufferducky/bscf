@@ -105,7 +105,7 @@ git status --short
 - `--user` 初始化开发者身份，用于个人工作区和任务归属。非交互模式下显式传入，可避开本机未设置 Git 用户名的情况。
 - `--yes` 跳过询问，遇到已有同名文件时保留原文件。仓库已有 `AGENTS.md` 时，可在其中补一句「开始修改前阅读 `.bscf/workflow.md` 和相关的 `.bscf/spec/`」。
 
-全新接入时，`get_context.py` 应显示你的开发者名，任务列表应出现 `00-bootstrap-guidelines`。检查项目中存在以下入口。
+全新接入时，`get_context.py` 应显示你的开发者名。以下入口适用于本教程中使用本地规范的练习项目。
 
 | 看哪里 | 看到什么 |
 | --- | --- |
@@ -113,6 +113,22 @@ git status --short
 | `.bscf/tasks/00-bootstrap-guidelines/` | 首次填充规范的引导任务，打开其中的 `prd.md` 查看清单。 |
 | `.agents/skills/` | `bscf-spec-bootstrap`、`bscf-brainstorm`、`bscf-continue` 等可调用技能。 |
 | `.codex/hooks.json` | BSCF 注册的项目钩子，启用后可自动提供流程提示与子代理上下文。 |
+
+团队规范由 ContextDB 发布时，在首次运行 `bscf init` 前将知识库写到目标项目的 `.bscf/config.yaml`。已有配置的项目沿用现有绑定。将示例中的 `team-specs` 替换为已发布的知识库名称。
+
+```yaml
+contextdb:
+  knowledge_base: team-specs
+```
+
+初始化会安装 BSCF 工作流和技能。ContextDB 项目的任务列表可以为空。新成员可以使用 `$bscf-spec-bootstrap` 查看配置，并在第一个开发任务开始时从项目根目录运行以下命令。
+
+```sh
+bscf context sync --ensure --task "<任务路径>" --json
+bscf context check --task "<任务路径>" --json
+```
+
+打开 `entries[].file` 中与任务相关的规范。已使用 ContextDB 的团队可以直接进入第 5 步。
 
 ### 让 Codex 加载项目上下文
 

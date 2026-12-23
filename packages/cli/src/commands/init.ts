@@ -29,6 +29,7 @@ import {
   type WriteMode,
 } from "../utils/file-writer.js";
 import { emptyTaskJson, type TaskJson } from "../utils/task-json.js";
+import { resolveContextRequirement } from "../utils/context-binding.js";
 import {
   detectProjectType,
   detectMonorepo,
@@ -695,14 +696,17 @@ code every session.
 File layout (mention when they ask "where does what live"):
 - \`.bscf/.runtime/sessions/<session>.json\` — session active-task state, gitignored
 - \`.bscf/tasks/<task>/{implement,check}.jsonl\` — per-task context manifests
-- \`.bscf/spec/\` — project-wide conventions (source of truth)
+- \`.bscf/config.yaml\` — project configuration, including the guideline source
 - \`.bscf/workspace/${developer}/journal-*.md\` — their session log,
   rotated at ~2000 lines
 
 ### 3. This project's actual conventions
 
-- Summarize \`.bscf/spec/\` for them — what coding conventions this
-  specific team enforces.
+- Read \`.bscf/config.yaml\` and follow \`bscf-spec-bootstrap\` to identify the
+  guideline source. For ContextDB projects, show the configured knowledge base
+  and use \`bscf context sync --ensure --task <task-dir> --json\` and
+  \`bscf context check --task <task-dir> --json\` on their first development task.
+  For projects using local specs, summarize the applicable \`.bscf/spec/\` indexes.
 - Point at the last 5 entries in \`.bscf/tasks/archive/\` as a rhythm
   example of how people actually work here. **If archive is empty** (the
   project just started), skip this — don't invent examples.
@@ -1139,10 +1143,34 @@ export async function init(options: InitOptions): Promise<void> {
   }
 
   const cwd = process.cwd();
-  const isFirstInit = !fs.existsSync(path.join(cwd, DIR_NAMES.WORKFLOW));
-  // Captured here (before createWorkflowStructure + init_developer run) so
-  // the three-branch dispatch at the bottom can tell "fresh clone joiner"
-  // (.bscf/ exists, .developer missing) apart from "creator first init".
+  const { enabled: contextDbEnabled, binding } = resolveContextRequirement(cwd);
+  const hasTemplateRequest = !!options.template || !!options.registry;
+  if (contextDbEnabled) {
+    if (!binding) {
+      throw new Error(
+        "ContextDB configuration requires contextdb.knowledge_base",
+      );
+    }
+    if (hasTemplateRequest) {
+      throw new Error(
+        "ContextDB supplies project guidelines. Run bscf init without --template or --registry.",
+      );
+    }
+    console.log(
+      chalk.blue(
+        `Project guidelines: ContextDB (${binding.knowledge_base}). Use bscf-spec-bootstrap to get started.`,
+      ),
+    );
+  }
+
+  const developerScript = path.join(cwd, PATHS.SCRIPTS, "init_developer.py");
+  const versionPath = path.join(cwd, DIR_NAMES.WORKFLOW, ".version");
+  const tasksDir = path.join(cwd, PATHS.TASKS);
+  // Local-spec projects recover an interrupted bootstrap when tasks/ is empty.
+  // ContextDB projects can have an empty tasks/ after a successful init.
+  const isExistingProject = contextDbEnabled
+    ? fs.existsSync(developerScript) && fs.existsSync(versionPath)
+    : fs.existsSync(tasksDir) && fs.readdirSync(tasksDir).length > 0;
   const hadDeveloperFileAtStart = fs.existsSync(
     path.join(cwd, DIR_NAMES.WORKFLOW, FILE_NAMES.DEVELOPER),
   );
@@ -1202,23 +1230,13 @@ export async function init(options: InitOptions): Promise<void> {
   const { command: pythonCmd } = resolveSupportedPython();
 
   // ==========================================================================
-  // Re-init fast path: skip full flow when .bscf/ already exists
+  // Re-init fast path: skip full flow when the project is initialized
   // ==========================================================================
 
-  // Aborted-init recovery (issue #204): if .bscf/ exists but tasks/ is
-  // empty, the previous init never reached bootstrap creation. Fall through
-  // to the full flow so the main-dispatch tasksEmpty fallback fires —
-  // handleReinit's joiner branch would otherwise mis-route the recovery.
-  const tasksDirEarly = path.join(cwd, PATHS.TASKS);
-  const tasksEmptyEarly =
-    !fs.existsSync(tasksDirEarly) || fs.readdirSync(tasksDirEarly).length === 0;
-  const hasTemplateRequest = !!options.template || !!options.registry;
-
   if (
-    !isFirstInit &&
+    isExistingProject &&
     !options.force &&
     !options.skipExisting &&
-    !tasksEmptyEarly &&
     !hasTemplateRequest
   ) {
     const reinitDone = await handleReinit(
@@ -1536,7 +1554,7 @@ export async function init(options: InitOptions): Promise<void> {
       }
       fetchedTemplates = probeResult.templates;
     }
-  } else if (!options.yes) {
+  } else if (!options.yes && !contextDbEnabled) {
     let templates: SpecTemplate[] = [];
     let registryProbeNotFound = false;
     let registryProbeError: Error | undefined;
@@ -1921,6 +1939,7 @@ export async function init(options: InitOptions): Promise<void> {
     console.log(chalk.blue("📁 Creating workflow structure..."));
     await createWorkflowStructure(cwd, {
       projectType,
+      contextDbEnabled,
       skipSpecTemplates: useRemoteTemplate,
       packages: monorepoPackages,
       remoteSpecPackages,
@@ -1937,10 +1956,6 @@ export async function init(options: InitOptions): Promise<void> {
         ),
       );
     }
-
-    // Write version file for update tracking
-    const versionPath = path.join(cwd, DIR_NAMES.WORKFLOW, ".version");
-    fs.writeFileSync(versionPath, VERSION);
 
     // Configure selected tools by copying entire directories (dogfooding)
     for (const tool of tools) {
@@ -1970,6 +1985,9 @@ export async function init(options: InitOptions): Promise<void> {
 
     // Create root files (skip if exists)
     await createRootFiles(cwd);
+
+    // Record the installed version after the runtime and platform files exist.
+    fs.writeFileSync(versionPath, VERSION);
   } finally {
     stopRecordingWrites();
   }
@@ -2007,8 +2025,7 @@ export async function init(options: InitOptions): Promise<void> {
   // Initialize developer identity (silent - no output)
   if (developerName) {
     try {
-      const scriptPath = path.join(cwd, PATHS.SCRIPTS, "init_developer.py");
-      execSync(`${pythonCmd} "${scriptPath}" "${developerName}"`, {
+      execSync(`${pythonCmd} "${developerScript}" "${developerName}"`, {
         cwd,
         stdio: "pipe", // Silent
       });
@@ -2016,26 +2033,8 @@ export async function init(options: InitOptions): Promise<void> {
       // Silent failure - user can run init_developer.py manually
     }
 
-    // Three-branch dispatch using flags captured at init() start (before
-    // createWorkflowStructure/init_developer ran, so they reflect the disk
-    // state of the user's checkout, not the state this init just produced):
-    //   isFirstInit=true                       → creator bootstrap (new project)
-    //   isFirstInit=false + no .developer file → joiner onboarding (fresh clone)
-    //   isFirstInit=false + .developer exists  → same-dev re-init, no task
-    //
-    // Tasks-empty fallback (issue #204): if .bscf/ exists but tasks dir is
-    // empty, the previous init aborted before creating the bootstrap task. Run
-    // bootstrap creation regardless of isFirstInit. writeTaskSkeleton is
-    // idempotent so repeated triggers are safe.
-    //
-    // Runs OUTSIDE the init_developer try/catch (which uses stdio: "pipe")
-    // so joiner failures surface as warnings instead of being silently
-    // swallowed.
-    const tasksDir = path.join(cwd, PATHS.TASKS);
-    const tasksEmpty =
-      !fs.existsSync(tasksDir) || fs.readdirSync(tasksDir).length === 0;
-
-    if (isFirstInit || tasksEmpty) {
+    // Use the checkout state before this run initialized it.
+    if (!isExistingProject && !contextDbEnabled) {
       createBootstrapTask(
         cwd,
         developerName,
@@ -2043,7 +2042,7 @@ export async function init(options: InitOptions): Promise<void> {
         projectType,
         monorepoPackages,
       );
-    } else if (!hadDeveloperFileAtStart) {
+    } else if (isExistingProject && !hadDeveloperFileAtStart) {
       try {
         if (!createJoinerOnboardingTask(cwd, developerName, pythonCmd)) {
           console.warn(
