@@ -1,0 +1,8 @@
+{
+  "version": "0.2.0",
+  "description": "Second BSCF pilot release with generic ContextDB binding, explicit repository scope, and the Codex inline workflow.",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "Adds generic ContextDB policy binding, explicit repository scope, Codex inline defaults, and the unified check/evaluate/verify delivery chain.",
+  "migrations": []
+}

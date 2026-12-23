@@ -1,6 +1,6 @@
 {
   "name": "@baisui/bscf-core",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "BSCF core SDK \u2014 channel and task domain primitives consumed by the BSCF CLI and downstream Node services",
   "type": "module",
   "main": "./dist/index.js",

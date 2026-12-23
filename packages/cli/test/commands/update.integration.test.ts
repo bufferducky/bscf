@@ -155,16 +155,20 @@ describe("update() integration", () => {
     safeDelete?: boolean;
   }) {
     const readFileSync = fs.readFileSync;
-    const manifestPath = path.resolve(
+    const manifestsDir = path.resolve(
       path.dirname(fileURLToPath(import.meta.url)),
-      "../../src/migrations/manifests/0.1.0.json",
+      "../../src/migrations/manifests",
     );
+    const manifestPaths = new Set([
+      path.join(manifestsDir, "0.1.0.json"),
+      path.join(manifestsDir, "0.2.0.json"),
+    ]);
     clearManifestCache();
     vi.spyOn(fs, "readFileSync").mockImplementation(((
       file: unknown,
       ...args: unknown[]
     ) => {
-      if (String(file) !== manifestPath)
+      if (!manifestPaths.has(String(file)))
         return Reflect.apply(readFileSync, fs, [file, ...args]);
       return JSON.stringify({
         version: VERSION,
