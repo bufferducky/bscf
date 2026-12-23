@@ -12,6 +12,19 @@ function git(cwd: string, args: string[]): Buffer {
   });
 }
 
+export function repositoryHasChanges(cwd: string): boolean {
+  return git(cwd, [
+    "status",
+    "--porcelain=v1",
+    "--no-renames",
+    "--untracked-files=all",
+    "-z",
+  ])
+    .toString("utf8")
+    .split("\0")
+    .some((entry) => entry && !isManagedEvidenceStatus(entry));
+}
+
 /** Read-only Git snapshot that changes when tracked or untracked content changes. */
 export function repositorySnapshot(cwd: string): string {
   const root = git(cwd, ["rev-parse", "--show-toplevel"])

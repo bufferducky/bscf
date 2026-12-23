@@ -84,47 +84,50 @@ def input_hashes(root: Path, task: Path, gates: list[str]) -> dict[str, str | No
 def _task_repository_args(root: Path, task: Path) -> list[tuple[str, str]]:
     """Resolve task repositories without treating a non-Git Workspace as a repo."""
     task_json, _ = read_json_checked(task / "task.json")
-    if isinstance(task_json, dict) and isinstance(task_json.get("repositories"), list):
+    if not isinstance(task_json, dict):
+        raise ValueError("Task metadata is missing or invalid.")
+    declared = task_json.get("repositories") or []
+    evidence, _ = read_json_checked(task / "evidence.json")
+    checked = evidence.get("repositories") if isinstance(evidence, dict) else None
+
+    def scope(entries: Any) -> list[tuple[str, str]]:
+        if not isinstance(entries, list):
+            raise ValueError("Task repositories must be an array.")
         result = []
-        for item in task_json["repositories"]:
+        for item in entries:
             if not isinstance(item, dict) or not isinstance(item.get("path"), str):
-                raise ValueError("task repositories must contain path")
-            path = (root / item["path"]).resolve()
-            result.append((str(path), "HEAD"))
+                raise ValueError("Task repositories must contain path.")
+            repo = repository_root((root / item["path"]).resolve())
+            if not repo.is_relative_to(root):
+                raise ValueError(f"Repository is outside the Workspace: {repo}")
+            base = item.get("base", "HEAD")
+            if not isinstance(base, str) or not base:
+                raise ValueError(f"Repository base is invalid: {repo}")
+            result.append((str(repo), base))
         return result
 
-    config = root / ".bscf" / "config.yaml"
-    if config.is_file():
-        lines = config.read_text(encoding="utf-8").splitlines()
-        section = False
-        current: str | None = None
-        result: list[tuple[str, str]] = []
-        for line in lines:
-            stripped = line.strip()
-            indent = len(line) - len(line.lstrip())
-            if not stripped or stripped.startswith("#"):
-                continue
-            if indent == 0:
-                section = stripped in {"repositories:", "packages:"}
-                current = None
-                continue
-            if not section:
-                continue
-            if indent == 2 and stripped.endswith(":"):
-                current = stripped[:-1]
-                continue
-            if indent >= 4 and current and stripped.startswith("path:"):
-                value = stripped.split(":", 1)[1].strip().strip("'\"")
-                result.append((str((root / value).resolve()), "HEAD"))
-        if result:
-            return result
-
+    if checked:
+        if not isinstance(evidence, dict) or evidence.get("task_id") != task_json.get("id", task.name):
+            raise ValueError("Check evidence belongs to a different task.")
+        resolved = scope(checked)
+        recorded = dict(resolved)
+        declared_scope = dict(scope(declared))
+        if declared_scope and declared_scope.keys() != recorded.keys():
+            raise ValueError("Task repository scope changed. Run bscf check again.")
+        if any(base != "HEAD" and recorded[repo] != base for repo, base in declared_scope.items()):
+            raise ValueError("Task repository base changed. Run bscf check again.")
+        if any(not item.get("baseline_confirmed") for item in checked):
+            raise ValueError("Check evidence has an unconfirmed Git base. Run bscf check with a confirmed base.")
+        return resolved
+    if declared:
+        return scope(declared)
     try:
-        return [(str(repository_root(root)), "HEAD")]
+        repo = repository_root(root)
     except ValueError as exc:
         raise ValueError(
-            "Workspace has no Git root. Declare task.repositories or .bscf/config.yaml repositories."
+            "Repository scope is unknown. Run bscf check, declare task.json.repositories, or pass --repo."
         ) from exc
+    return [(str(repo), "HEAD")]
 
 
 def _resolved_repository_args(root: Path, task: Path, explicit: list[tuple[str, str]] | None) -> list[tuple[str, str]]:

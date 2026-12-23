@@ -6,7 +6,7 @@
 
 ## 1. 项目、任务与会话
 
-BSCF 将三类信息保存在不同位置。项目级规范解释团队长期怎样工作，任务目录解释这一次要交付什么，会话记录解释某个开发者刚做了什么。编码助手可以在新会话中沿着这些文件恢复工作。汇总 Workspace 可以没有 Git，多个独立 Git 仓库通过任务的 `repositories[]` 登记，代码证据按仓库生成。
+BSCF 将三类信息保存在不同位置。项目级规范解释团队长期怎样工作，任务目录解释这一次要交付什么，会话记录解释某个开发者刚做了什么。编码助手可以在新会话中沿着这些文件恢复工作。汇总 Workspace 可以包含多个独立 Git 仓库，执行检查时才确定仓库范围。
 
 ```text
 项目根目录/
@@ -177,7 +177,9 @@ python3 ./.bscf/scripts/get_context.py --mode phase --step 2.2 --platform codex
 
 **采用基础工作流时**，按项目规范运行 lint、类型检查和测试，核对变更是否覆盖 PRD 的验收条件。内置 `.bscf/scripts/review_evidence.py` 只用于保存可选的报告文件。常规顺序是用 `capture` 捕获输入，在任务的 `validation/code-review/<检查编号>/report.md` 记录实际范围与结果，再用 `record` 保存报告元数据。它不写入交付证据，也不替代 `bscf verify`。
 
-**需要显式 CLI 证据时**，运行 `bscf check`、`bscf evaluate` 和 `bscf verify`。这组命令在任务中读写 `evidence.json`，使用的输入包含 Git 状态、任务产物和上下文。请从有初始提交的 Git 仓库根目录运行。普通终端有多个任务时显式传入 `--task`，可以直接用任务目录名，也可以传 `.bscf/tasks/...` 形式的路径。
+**需要显式 CLI 证据时**，运行 `bscf check`、`bscf evaluate` 和 `bscf verify`。这组命令在任务中读写 `evidence.json`，使用的输入包含 Git 状态、任务产物和上下文。普通终端有多个任务时显式传入 `--task`，可以直接用任务目录名，也可以传 `.bscf/tasks/...` 形式的路径。
+
+`bscf check` 优先使用任务显式填写的 `repositories[]`，其次使用上一次检查的范围。首次检查可以直接从有初始提交的 Git 工作树运行。从多仓库工作区根目录运行时，BSCF 自动选择有未提交改动的研发仓库。`knowledge_base` 下的仓库自动排除，其他知识库可以在登记项中设置 `role: knowledge`。跨仓范围内存在已经提交且工作树干净的仓库时，请在 `repositories[]` 中显式列出任务涉及的仓库，并通过 `base` 提供各仓库原始基线的完整提交 SHA。如果确认任务改动均未提交，可以用 `bscf check --worktree-only` 确认当前 HEAD 可作为基线。
 
 | 命令 | 作用和应检查的结果 |
 | --- | --- |

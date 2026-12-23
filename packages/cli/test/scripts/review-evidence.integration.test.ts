@@ -144,6 +144,27 @@ describe("task review evidence", () => {
     expect(result.stdout).toContain(report);
   }, 30_000);
 
+  it("captures only repositories and bases recorded by bscf check", () => {
+    const service = path.join(project, "service");
+    createRepository(service);
+    const base = git(service, "rev-parse", "HEAD");
+    fs.appendFileSync(path.join(service, "code.txt"), "Committed task change\n");
+    git(service, "add", "code.txt");
+    git(service, "commit", "-qm", "Task change");
+    fs.writeFileSync(path.join(project, task, "task.json"), JSON.stringify({ id: "scoped-review" }));
+    fs.writeFileSync(path.join(project, task, "evidence.json"), JSON.stringify({
+      task_id: "scoped-review",
+      repositories: [{ id: "service", path: "service", base, baseline_confirmed: true }],
+    }));
+    fs.appendFileSync(path.join(project, ".bscf", "config.yaml"), "\nrepositories:\n  workbench:\n    path: .\n  service:\n    path: service\n");
+    checkExit(run("capture", "--run", "scoped"), 0);
+    const captured = JSON.parse(fs.readFileSync(path.join(project, reviewDir, "scoped", "capture.json"), "utf8"));
+    expect(captured.repositories).toEqual([expect.objectContaining({ repo: service, base })]);
+    writeReport("scoped");
+    checkExit(record("scoped"), 0);
+    checkExit(run("verify"), 0);
+  }, 30_000);
+
   it("verifies a full review of two repositories and detects new files and scope changes", () => {
     createRepository(sibling);
     const base = git(sibling, "rev-parse", "HEAD");

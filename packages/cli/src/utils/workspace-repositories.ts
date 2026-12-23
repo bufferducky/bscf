@@ -1,8 +1,16 @@
 import fs from "node:fs";
 import path from "node:path";
 import { execFileSync } from "node:child_process";
-import { repositorySnapshot } from "./repository-snapshot.js";
-import { digestJson } from "@baisui/bscf-core/contextdb";
+import {
+  digestJson,
+  type ContextState,
+  type EvidenceRepository,
+} from "@baisui/bscf-core/contextdb";
+import { detectProjectType } from "./project-detector.js";
+import {
+  repositoryHasChanges,
+  repositorySnapshot,
+} from "./repository-snapshot.js";
 
 export interface RepositorySpec {
   id: string;
@@ -11,6 +19,7 @@ export interface RepositorySpec {
   role?: string;
   required?: boolean;
   scope?: string[];
+  base?: string;
 }
 
 export interface ResolvedRepository extends RepositorySpec {
@@ -24,6 +33,7 @@ export interface RepositorySnapshot {
   base: string;
   branch: string;
   fingerprint: string;
+  baseline_confirmed?: boolean;
 }
 
 function git(cwd: string, args: string[]): string {
@@ -126,82 +136,246 @@ export function resolveWorkspaceRepositories(
   root: string,
   specs = readWorkspaceRepositorySpecs(root),
 ): ResolvedRepository[] {
-  const candidates = specs.length > 0 ? specs : discoverGitRepositories(root);
-  const result: ResolvedRepository[] = [];
-  const workspace = path.resolve(root);
-  for (const spec of candidates) {
-    const absolutePath = path.resolve(root, spec.path);
-    if (
-      absolutePath !== workspace &&
-      !absolutePath.startsWith(`${workspace}${path.sep}`)
-    ) {
+  return resolveRepositorySpecs(
+    root,
+    specs.length > 0 ? specs : discoverGitRepositories(root),
+  );
+}
+
+function resolveRepositorySpecs(
+  root: string,
+  specs: RepositorySpec[],
+): ResolvedRepository[] {
+  const workspace = fs.realpathSync(root);
+  const ids = new Set<string>();
+  const roots = new Set<string>();
+  return specs.map((spec) => {
+    const absolutePath = path.resolve(workspace, spec.path);
+    if (!insideWorkspace(workspace, absolutePath)) {
       throw new Error(
         `Repository ${spec.id} is outside the Workspace: ${spec.path}`,
       );
     }
-    const gitRoot = path.resolve(
+    const gitRoot = fs.realpathSync(
       git(absolutePath, ["rev-parse", "--show-toplevel"]),
     );
-    result.push({ ...spec, absolutePath, gitRoot });
-  }
-  return result;
+    if (!insideWorkspace(workspace, gitRoot)) {
+      throw new Error(
+        `Repository ${spec.id} is outside the Workspace: ${spec.path}`,
+      );
+    }
+    if (ids.has(spec.id) || roots.has(gitRoot)) {
+      throw new Error(
+        `Duplicate repository in BSCF scope: ${spec.id} (${spec.path})`,
+      );
+    }
+    ids.add(spec.id);
+    roots.add(gitRoot);
+    return {
+      ...spec,
+      path: relativeRepoPath(workspace, gitRoot),
+      absolutePath,
+      gitRoot,
+    };
+  });
 }
 
-function taskRepositorySpecs(root: string, taskDir: string): RepositorySpec[] {
-  const task = JSON.parse(
-    fs.readFileSync(path.join(taskDir, "task.json"), "utf8"),
-  ) as Record<string, unknown>;
+function insideWorkspace(root: string, directory: string): boolean {
+  const relative = path.relative(root, directory);
+  return (
+    !path.isAbsolute(relative) &&
+    relative !== ".." &&
+    !relative.startsWith(`..${path.sep}`)
+  );
+}
+
+function relativeRepoPath(root: string, gitRoot: string): string {
+  return path.relative(root, gitRoot).split(path.sep).join("/") || ".";
+}
+
+function declaredRepositories(task: Record<string, unknown>): RepositorySpec[] {
   const raw = task.repositories;
-  if (Array.isArray(raw)) {
-    return raw.map((value) => {
-      if (!value || typeof value !== "object" || Array.isArray(value))
-        throw new Error("task repositories must be objects");
-      const item = value as Record<string, unknown>;
-      if (typeof item.id !== "string" || typeof item.path !== "string")
-        throw new Error("task repository requires id and path");
-      return {
-        id: item.id,
-        path: item.path,
-        role: typeof item.role === "string" ? item.role : undefined,
-        required: item.required !== false,
-        scope: Array.isArray(item.scope)
-          ? item.scope.filter((v): v is string => typeof v === "string")
-          : undefined,
-      };
-    });
-  }
-  const registry = resolveWorkspaceRepositories(root);
-  if (registry.length === 0) {
-    try {
-      const currentGitRoot = path.resolve(
-        git(root, ["rev-parse", "--show-toplevel"]),
-      );
-      return [
-        {
-          id: path.basename(currentGitRoot),
-          path: path.relative(root, currentGitRoot) || ".",
-        },
-      ];
-    } catch {
-      return [];
+  if (raw === undefined || raw === null) return [];
+  if (!Array.isArray(raw))
+    throw new Error("task repositories must be an array");
+  return raw.map((value) => {
+    const item = value as Record<string, unknown> | null;
+    if (
+      !item ||
+      typeof item.id !== "string" ||
+      !item.id.trim() ||
+      typeof item.path !== "string" ||
+      !item.path.trim()
+    ) {
+      throw new Error("task repository requires id and path");
     }
-  }
-  if (registry.length === 1) return registry;
+    if (
+      item.base !== undefined &&
+      (typeof item.base !== "string" ||
+        !/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/iu.test(item.base))
+    ) {
+      throw new Error(
+        `Task repository ${item.id} requires a full Git commit SHA as its base`,
+      );
+    }
+    return {
+      id: item.id,
+      path: item.path,
+      base: typeof item.base === "string" ? item.base : undefined,
+      role: typeof item.role === "string" ? item.role : undefined,
+      required: item.required !== false,
+      scope: Array.isArray(item.scope)
+        ? item.scope.filter((v): v is string => typeof v === "string")
+        : undefined,
+    };
+  });
+}
+
+function currentRepository(
+  root: string,
+  directory: string | undefined,
+): ResolvedRepository[] {
+  if (!directory || !path.isAbsolute(directory)) return [];
+  let gitRoot: string;
   try {
-    const currentGitRoot = path.resolve(
-      git(root, ["rev-parse", "--show-toplevel"]),
-    );
-    return registry.filter((repo) => repo.gitRoot === currentGitRoot);
+    gitRoot = fs.realpathSync(git(directory, ["rev-parse", "--show-toplevel"]));
   } catch {
     return [];
   }
+  const workspace = fs.realpathSync(root);
+  if (!insideWorkspace(workspace, gitRoot)) return [];
+  const relative = relativeRepoPath(workspace, gitRoot);
+  const registered = readWorkspaceRepositorySpecs(root).find(
+    (spec) => path.resolve(workspace, spec.path) === gitRoot,
+  );
+  const id =
+    relative === "." ? path.basename(gitRoot) : relative.split("/").join("_");
+  return resolveRepositorySpecs(root, [registered ?? { id, path: relative }]);
+}
+
+function isDevelopmentRepository(repo: ResolvedRepository): boolean {
+  const excluded = ["knowledge", "knowledge-base", "docs", "documentation"];
+  if (
+    repo.path.split("/")[0] === "knowledge_base" ||
+    excluded.includes(repo.role ?? "") ||
+    excluded.includes(repo.type ?? "")
+  )
+    return false;
+  return ["backend", "frontend", "fullstack"].includes(
+    repo.type ?? detectProjectType(repo.gitRoot),
+  );
+}
+
+export function resolveCheckWorkspace(directory: string): string {
+  let root = fs.realpathSync(directory);
+  while (!fs.existsSync(path.join(root, ".bscf"))) {
+    const parent = path.dirname(root);
+    if (parent === root) return directory;
+    root = parent;
+  }
+  return root;
 }
 
 export function resolveTaskRepositories(
   root: string,
   taskDir: string,
+  previous?: EvidenceRepository[],
+  cwd = root,
 ): ResolvedRepository[] {
-  return resolveWorkspaceRepositories(root, taskRepositorySpecs(root, taskDir));
+  const task = JSON.parse(
+    fs.readFileSync(path.join(taskDir, "task.json"), "utf8"),
+  ) as Record<string, unknown>;
+  const declared = declaredRepositories(task);
+  if (declared.length) return resolveRepositorySpecs(root, declared);
+  if (previous?.length)
+    return resolveRepositorySpecs(
+      root,
+      previous.map(({ id, path }) => ({ id, path })),
+    );
+  const current = currentRepository(root, cwd);
+  if (current.length) return current;
+  const changed = resolveWorkspaceRepositories(root).filter(
+    (repo) =>
+      isDevelopmentRepository(repo) && repositoryHasChanges(repo.gitRoot),
+  );
+  if (changed.length) return changed;
+  return currentRepository(root, process.env.BSCF_SESSION_CWD);
+}
+
+export function resolveEvidenceRepositories(
+  root: string,
+  repositories: EvidenceRepository[],
+): ResolvedRepository[] {
+  return resolveRepositorySpecs(root, repositories);
+}
+
+export function planCheckRepositories(
+  root: string,
+  task: Record<string, unknown>,
+  repositories: ResolvedRepository[],
+  previous: EvidenceRepository[] | undefined,
+  legacy: ContextState["repositories"] | undefined,
+  worktreeOnly: boolean,
+): EvidenceRepository[] {
+  const declaredIds = new Set(declaredRepositories(task).map(({ id }) => id));
+  return repositories.map((repo) => {
+    const head = repositoryHead(repo.gitRoot);
+    const earlier = previous?.find((item) => item.path === repo.path);
+    const legacyEntry =
+      legacy && Object.hasOwn(legacy, repo.id) ? legacy[repo.id] : undefined;
+    const matchesLegacy = legacyEntry?.path
+      ? path.resolve(root, legacyEntry.path) === repo.gitRoot
+      : declaredIds.has(repo.id);
+    const legacyBase = matchesLegacy ? legacyEntry?.base : undefined;
+    const base = git(repo.gitRoot, [
+      "rev-parse",
+      "--verify",
+      "--end-of-options",
+      `${repo.base ?? earlier?.base ?? legacyBase ?? head}^{commit}`,
+    ]);
+    try {
+      git(repo.gitRoot, ["merge-base", "--is-ancestor", base, head]);
+    } catch {
+      throw new Error(
+        `Git base ${base} is not an ancestor of HEAD in ${repo.path}. Set task.json.repositories[].base to the task's original commit.`,
+      );
+    }
+    const recordedBase =
+      repo.base !== undefined ||
+      earlier?.baseline_confirmed === true ||
+      (!earlier && legacyBase !== undefined);
+    return {
+      id: repo.id,
+      path: repo.path,
+      base,
+      baseline_confirmed:
+        recordedBase ||
+        (base === head &&
+          (worktreeOnly || headPredatesTask(repo.gitRoot, task))),
+    };
+  });
+}
+
+function headPredatesTask(
+  repo: string,
+  task: Record<string, unknown>,
+): boolean {
+  const [commitTime, parents] = git(repo, [
+    "show",
+    "-s",
+    "--format=%cI%n%P",
+    "HEAD",
+  ]).split("\n");
+  if (typeof task.createdAt === "string") {
+    const created = /^\d{4}-\d{2}-\d{2}$/u.test(task.createdAt)
+      ? `${task.createdAt}T00:00:00`
+      : task.createdAt;
+    return Boolean(commitTime && Date.parse(commitTime) < Date.parse(created));
+  }
+  // Tasks without a creation timestamp retain the simple initial-commit case.
+  return (
+    !parents && git(repo, ["rev-parse", "--is-shallow-repository"]) === "false"
+  );
 }
 
 export function repositoryHead(repo: string): string {
@@ -222,29 +396,19 @@ export function repositoryFingerprint(repo: string): string {
 export function captureRepositorySnapshots(
   root: string,
   taskDir: string,
+  checked?: EvidenceRepository[],
 ): RepositorySnapshot[] {
-  return resolveTaskRepositories(root, taskDir)
-    .map((repo) => {
-      const base = (() => {
-        try {
-          const state = JSON.parse(
-            fs.readFileSync(path.join(taskDir, "context-state.json"), "utf8"),
-          ) as Record<string, unknown>;
-          const repositories = state.repositories as
-            | Record<string, Record<string, unknown>>
-            | undefined;
-          const value = repositories?.[repo.id]?.base;
-          if (typeof value === "string" && value)
-            return git(repo.gitRoot, ["rev-parse", value]);
-        } catch {
-          // A repository without a recorded baseline starts from its current HEAD.
-        }
-        return git(repo.gitRoot, ["rev-parse", "HEAD"]);
-      })();
+  const repositories = checked
+    ? resolveEvidenceRepositories(root, checked)
+    : resolveTaskRepositories(root, taskDir);
+  return repositories
+    .map((repo, index) => {
+      const evidence = checked?.[index];
       return {
         id: repo.id,
-        path: path.relative(root, repo.gitRoot).split(path.sep).join("/"),
-        base,
+        path: repo.path,
+        base: evidence?.base ?? repo.base ?? repositoryHead(repo.gitRoot),
+        ...(evidence && { baseline_confirmed: evidence.baseline_confirmed }),
         branch: repositoryBranch(repo.gitRoot),
         fingerprint: repositoryFingerprint(repo.gitRoot),
       };

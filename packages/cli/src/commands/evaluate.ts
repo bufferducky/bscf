@@ -28,7 +28,10 @@ import {
   loadEvidenceFile,
 } from "../utils/evidence.js";
 import { loadContextState } from "../utils/context-state.js";
-import { resolveTaskRepositories } from "../utils/workspace-repositories.js";
+import {
+  resolveCheckWorkspace,
+  resolveEvidenceRepositories,
+} from "../utils/workspace-repositories.js";
 import { runBuiltinEvaluation } from "../utils/evaluation-scanners.js";
 
 export interface EvaluateCommandOptions {
@@ -81,7 +84,7 @@ export function registerEvaluateCommand(program: Command): void {
 }
 
 export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
-  const root = process.cwd();
+  const root = resolveCheckWorkspace(process.cwd());
   const taskDir = resolveTaskDir(root, options.task);
   const evidence = loadEvidenceFile(taskDir);
   const state = loadContextState(evidencePaths(taskDir).contextState);
@@ -108,26 +111,27 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
           : undefined,
       )
     : undefined;
-  if (contextBinding) {
-    const input = buildEvidenceInput(
-      root,
-      taskDir,
-      evidence.tests,
-      evidence.plugins,
-    );
-    if (
-      input.snapshot !== evidence.snapshot ||
-      evidenceInputDigest(input) !== evidence.input_digest
-    )
-      throw new Error("Stale ContextDB evidence, run bscf check --json again");
-  }
-  const repositories = resolveTaskRepositories(root, taskDir);
-  const targets = repositories.length
-    ? repositories.map((repo) => ({
-        root: repo.gitRoot,
-        base: state?.repositories[repo.id]?.base ?? "HEAD",
-      }))
-    : root;
+  const checked = evidence.repositories;
+  if (!checked?.length)
+    throw new Error("Evidence has no repository scope. Run bscf check again.");
+  const input = buildEvidenceInput(
+    root,
+    taskDir,
+    evidence.tests,
+    evidence.plugins,
+    checked,
+  );
+  if (
+    input.snapshot !== evidence.snapshot ||
+    evidenceInputDigest(input) !== evidence.input_digest
+  )
+    throw new Error("Stale check evidence, run bscf check --json again");
+  const targets = resolveEvidenceRepositories(root, checked).map(
+    (repo, index) => ({
+      root: repo.gitRoot,
+      base: checked[index].base,
+    }),
+  );
   const builtinResults = Object.fromEntries(
     policy.rules
       .filter((rule) => resolveVerifier(rule) === "builtin")

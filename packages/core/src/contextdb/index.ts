@@ -9,6 +9,7 @@ export type {
   ContextDbStage,
   EvidenceIndex,
   EvidencePlugin,
+  EvidenceRepository,
   EvidenceStatus,
   EvidenceTest,
   EvidenceWarning,

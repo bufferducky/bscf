@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { resolveCheckWorkspace } from "../utils/workspace-repositories.js";
 import {
   digestJson,
   evidenceStatusForChecks,
@@ -102,7 +103,7 @@ export function registerVerifyCommand(program: Command): void {
 export async function runVerify(
   options: VerifyCommandOptions,
 ): Promise<VerifyResult> {
-  const root = process.cwd();
+  const root = resolveCheckWorkspace(process.cwd());
   const taskDir = resolveTaskDir(root, options.task);
   const paths = evidencePaths(taskDir);
   updateContextPhase(paths.contextState, { phase: "verify" });
@@ -121,14 +122,26 @@ export async function runVerify(
   };
   if (task.id !== evidence.task_id)
     errors.push("evidence belongs to a different task");
+  const checked = evidence.repositories ?? [];
+  if (!checked.length)
+    errors.push("check evidence has no repository scope, run bscf check again");
+  for (const repo of checked)
+    if (!repo.baseline_confirmed)
+      errors.push(
+        `Task Git base is unconfirmed for ${repo.path}. Set task.json.repositories[].base or rerun bscf check --worktree-only if all task changes are uncommitted.`,
+      );
   const input = buildEvidenceInput(
     root,
     taskDir,
     evidence.tests,
     evidence.plugins,
+    checked,
   );
   const inputDigest = evidenceInputDigest(input);
-  if (evidence.input_digest !== inputDigest)
+  if (
+    evidence.input_digest !== inputDigest ||
+    evidence.snapshot !== input.snapshot
+  )
     errors.push("check evidence is stale, run bscf check again");
   const checkStatus = evidenceStatusForChecks(evidence.tests, evidence.plugins);
   if (checkStatus !== "passed") errors.push("check chain did not pass");
@@ -136,14 +149,14 @@ export async function runVerify(
     errors.push("a check is not passed");
   if (evidence.plugins.some((plugin) => plugin.status !== "passed"))
     errors.push("a check plugin is not passed");
-  validatePolicyEvaluations(taskDir, evidence, errors);
+  validatePolicyEvaluations(root, taskDir, evidence, errors);
   for (const warning of evidence.warnings) {
     if (warning.status === "open")
       errors.push(`WARN is still open: ${warning.id}`);
     if (warning.status === "acknowledged" && !warning.reason)
       errors.push(`WARN has no acknowledgement reason: ${warning.id}`);
   }
-  errors.push(...validateAcceptance(taskDir, options.acceptance));
+  errors.push(...validateAcceptance(root, taskDir, options.acceptance));
   const status = errors.length === 0 ? "passed" : "blocked";
   writeJsonAtomic(paths.evidence, {
     ...evidence,
@@ -174,7 +187,7 @@ async function recoverStaleContext(
   options: VerifyCommandOptions,
   errors: string[],
 ): Promise<ContextRecoveryOutcome> {
-  const before = checkContextFreshness({ task: taskDir });
+  const before = checkContextFreshness({ task: taskDir }, root);
   const state = loadContextState(evidencePaths(taskDir).contextState);
   let enabled = false;
   let bindingPresent = false;
@@ -223,8 +236,8 @@ async function recoverStaleContext(
     recovery.attempted = true;
     recovery.trigger = "context_stale_recovery";
     try {
-      await syncContext({ task: taskDir, manifest: options.manifest });
-      freshness = checkContextFreshness({ task: taskDir });
+      await syncContext({ task: taskDir, manifest: options.manifest }, root);
+      freshness = checkContextFreshness({ task: taskDir }, root);
       recovery.new_digest = digestPins(freshness);
       recovery.new_snapshot_id = freshness.current_snapshot_id;
       recovery.result = freshness.status === "current" ? "passed" : "failed";
@@ -302,6 +315,7 @@ function digestPins(
 }
 
 function validatePolicyEvaluations(
+  root: string,
   taskDir: string,
   evidence: ReturnType<typeof loadEvidenceFile>,
   errors: string[],
@@ -309,7 +323,7 @@ function validatePolicyEvaluations(
   const state = loadContextState(evidencePaths(taskDir).contextState);
   let requirement;
   try {
-    requirement = resolveContextRequirement(process.cwd());
+    requirement = resolveContextRequirement(root);
   } catch (error) {
     errors.push(error instanceof Error ? error.message : String(error));
     return;
@@ -333,7 +347,7 @@ function validatePolicyEvaluations(
   }
   if (requirement.binding) {
     try {
-      requirePolicyEvaluation(process.cwd(), taskDir, evidence);
+      requirePolicyEvaluation(root, taskDir, evidence);
     } catch (error) {
       errors.push(error instanceof Error ? error.message : String(error));
     }
@@ -417,13 +431,17 @@ function prdAcceptanceIds(taskDir: string): string[] {
   return ids;
 }
 
-function acceptanceBaseline(taskDir: string, errors: string[]): Set<string> {
+function acceptanceBaseline(
+  root: string,
+  taskDir: string,
+  errors: string[],
+): Set<string> {
   const declared = readTaskJson(taskDir).acceptance_ids;
   const prd = prdAcceptanceIds(taskDir);
   if (declared === undefined) {
     if (new Set(prd).size !== prd.length)
       errors.push("duplicate acceptance ID in PRD");
-    if (!prd.length && resolveContextBinding(process.cwd()))
+    if (!prd.length && resolveContextBinding(root))
       errors.push(
         "missing approved acceptance IDs in prd.md or task.json.acceptance_ids",
       );
@@ -453,11 +471,12 @@ function acceptanceBaseline(taskDir: string, errors: string[]): Set<string> {
 }
 
 function validateAcceptance(
+  root: string,
   taskDir: string,
   file: string | undefined,
 ): string[] {
   if (!file) return ["acceptance mapping is required"];
-  const full = path.resolve(process.cwd(), file);
+  const full = path.resolve(root, file);
   if (!fs.existsSync(full)) return [`acceptance mapping not found: ${full}`];
   let value: unknown;
   try {
@@ -475,7 +494,7 @@ function validateAcceptance(
   if (!items)
     return ["acceptance mapping must be an array or an object with items"];
   const errors: string[] = [];
-  const expected = acceptanceBaseline(taskDir, errors);
+  const expected = acceptanceBaseline(root, taskDir, errors);
   const seen = new Set<string>();
   items.forEach((item, index) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {

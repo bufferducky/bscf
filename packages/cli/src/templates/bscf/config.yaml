@@ -82,6 +82,9 @@ session_auto_commit: false
 #     path: backend
 #     type: backend
 #     role: backend service
+#   knowledge:
+#     path: knowledge
+#     role: knowledge
 
 # Default package used when --package is not specified.
 # default_package: frontend

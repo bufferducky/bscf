@@ -215,6 +215,13 @@ export interface EvaluationSummary {
   recorded_at: string;
 }
 
+export interface EvidenceRepository {
+  id: string;
+  path: string;
+  base: string;
+  baseline_confirmed: boolean;
+}
+
 export interface EvidenceIndex {
   schema_version: typeof CONTEXTDB_SCHEMA_VERSION;
   task_id: string;
@@ -226,6 +233,7 @@ export interface EvidenceIndex {
     cache_digests: Record<string, string>;
   };
   snapshot: string | null;
+  repositories?: EvidenceRepository[];
   tests: EvidenceTest[];
   plugins: EvidencePlugin[];
   warnings: EvidenceWarning[];
@@ -654,6 +662,20 @@ function parseEvidenceIndex(input: unknown): EvidenceIndex {
       ),
     },
     snapshot: requireNullableDigest(object.snapshot, "evidence index.snapshot"),
+    ...(object.repositories === undefined
+      ? {}
+      : {
+          repositories: requireArray(object.repositories, "evidence index.repositories").map((value, index) => {
+            const label = `evidence index.repositories[${index}]`;
+            const repository = requireObject(value, label);
+            return {
+              id: requireNonEmptyString(repository.id, `${label}.id`),
+              path: requireNonEmptyString(repository.path, `${label}.path`),
+              base: requireNonEmptyString(repository.base, `${label}.base`),
+              baseline_confirmed: requireBoolean(repository.baseline_confirmed, `${label}.baseline_confirmed`),
+            };
+          }),
+        }),
     tests: requireArray(object.tests, "evidence index.tests").map((test, index) =>
       parseEvidenceTest(test, `evidence index.tests[${index}]`),
     ),

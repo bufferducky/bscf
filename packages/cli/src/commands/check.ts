@@ -8,6 +8,7 @@ import {
   digestJson,
   writeJsonAtomic,
   type EvidencePlugin,
+  type EvidenceRepository,
   type EvidenceTest,
   type EvidenceWarning,
 } from "@baisui/bscf-core/contextdb";
@@ -16,7 +17,7 @@ import { policyBinding, requireBoundPolicy } from "../utils/context-policy.js";
 import { resolveContextBinding } from "../utils/context-binding.js";
 import {
   initializeTaskContextState,
-  ensureTaskRepositories,
+  loadEvidence,
   loadKnowledgeReceiptsFile,
   loadPins,
   loadContextState,
@@ -29,7 +30,11 @@ import {
   evidenceInputDigest,
   readTaskJson,
 } from "../utils/evidence.js";
-import { resolveTaskRepositories } from "../utils/workspace-repositories.js";
+import {
+  planCheckRepositories,
+  resolveCheckWorkspace,
+  resolveTaskRepositories,
+} from "../utils/workspace-repositories.js";
 
 const execFileAsync = promisify(execFile);
 
@@ -37,6 +42,7 @@ export interface CheckCommandOptions {
   task?: string;
   command?: string[];
   plugin?: string[];
+  worktreeOnly?: boolean;
   timeout?: string;
   json?: boolean;
 }
@@ -67,6 +73,10 @@ export function registerCheckCommand(program: Command): void {
       collect,
     )
     .option("--timeout <ms>", "Per-check timeout in milliseconds", "120000")
+    .option(
+      "--worktree-only",
+      "Confirm that all task changes are still uncommitted",
+    )
     .option("--json", "Output machine-readable JSON")
     .action(async (options: CheckCommandOptions) => {
       try {
@@ -90,21 +100,46 @@ export interface CheckResult {
   tests: EvidenceTest[];
   plugins: EvidencePlugin[];
   input_digest: string;
+  repositories: EvidenceRepository[];
 }
 
 export async function runCheck(
   options: CheckCommandOptions,
 ): Promise<CheckResult> {
-  const root = process.cwd();
+  const cwd = process.cwd();
+  const root = resolveCheckWorkspace(cwd);
   const taskDir = resolveTaskDir(root, options.task);
   const contextBinding = resolveContextBinding(root);
   if (contextBinding) requireBoundPolicy(root, taskDir);
   const metadata = readTaskJson(taskDir);
   const taskId =
     typeof metadata.id === "string" ? metadata.id : path.basename(taskDir);
+  const previous = loadEvidence(path.join(taskDir, "evidence.json"));
+  const priorRepositories =
+    previous?.task_id === taskId ? previous.repositories : undefined;
+  const repositories = resolveTaskRepositories(
+    root,
+    taskDir,
+    priorRepositories,
+    cwd,
+  );
+  if (!repositories.length) {
+    throw new Error(
+      "Task repository scope is unknown. Declare task.json.repositories or run bscf check from the target Git repository.",
+    );
+  }
+  const legacyState = loadContextState(
+    path.join(taskDir, "context-state.json"),
+  );
+  const checkedRepositories = planCheckRepositories(
+    root,
+    metadata,
+    repositories,
+    priorRepositories,
+    legacyState?.task_id === taskId ? legacyState.repositories : undefined,
+    options.worktreeOnly === true,
+  );
   const paths = initializeTaskContextState(taskDir, taskId);
-  ensureTaskRepositories(taskDir, root);
-  const repositories = resolveTaskRepositories(root, taskDir);
   const commandPlan = options.command
     ? repositories.map((repository) => ({
         id: repository.id,
@@ -115,11 +150,25 @@ export async function runCheck(
   const plugins = parsePlugins(options.plugin ?? loadConfiguredPlugins(root));
   const timeout = parseTimeout(options.timeout);
   const tests: EvidenceTest[] = [];
+  if (!options.json) {
+    console.log(
+      `Checking repositories: ${checkedRepositories.map((repo) => repo.path).join(", ")}`,
+    );
+    const unconfirmed = checkedRepositories.filter(
+      (repo) => !repo.baseline_confirmed,
+    );
+    if (unconfirmed.length)
+      console.log(
+        `Git base is unconfirmed for: ${unconfirmed.map((repo) => repo.path).join(", ")}`,
+      );
+  }
   for (const plan of commandPlan)
     for (const argv of plan.commands)
       tests.push(await executeCheck(plan.cwd, argv, timeout, plan.id));
   const crossResults = new Map<string, EvidenceTest>();
+  const repositoryIds = new Set(repositories.map((repo) => repo.id));
   for (const cross of loadConfiguredCrossChecks(root)) {
+    if (cross.repositories.some((id) => !repositoryIds.has(id))) continue;
     const blockedDependency = cross.dependsOn.find(
       (id) => crossResults.get(id)?.status !== "passed",
     );
@@ -153,7 +202,18 @@ export async function runCheck(
     pluginResults.push(result.plugin);
     warnings.push(...result.warnings);
   }
-  const input = buildEvidenceInput(root, taskDir, tests, pluginResults);
+  const input = buildEvidenceInput(
+    root,
+    taskDir,
+    tests,
+    pluginResults,
+    checkedRepositories,
+  );
+  if (digestJson(input.task) !== digestJson(metadata)) {
+    throw new Error(
+      "Task metadata changed during checks. Run bscf check again.",
+    );
+  }
   const inputDigest = evidenceInputDigest(input);
   const status = evidenceStatusForChecks(tests, pluginResults);
   const receipts = loadKnowledgeReceiptsFile(paths.receipts);
@@ -176,6 +236,7 @@ export async function runCheck(
       ),
     },
     snapshot: input.snapshot,
+    repositories: checkedRepositories,
     tests,
     plugins: pluginResults,
     warnings,
@@ -198,6 +259,7 @@ export async function runCheck(
     tests,
     plugins: pluginResults,
     input_digest: inputDigest,
+    repositories: checkedRepositories,
   };
 }
 
@@ -426,6 +488,7 @@ function loadConfiguredCrossChecks(root: string): {
   cwd: string;
   command: string[];
   dependsOn: string[];
+  repositories: string[];
   cleanup?: string[];
 }[] {
   const file = path.join(root, ".bscf", "checks.json");
@@ -458,11 +521,21 @@ function loadConfiguredCrossChecks(root: string): {
           (value): value is string => typeof value === "string",
         )
       : undefined;
+    const repositories = item.repositories ?? [];
+    if (
+      !Array.isArray(repositories) ||
+      repositories.some((repo) => typeof repo !== "string" || !repo.trim())
+    ) {
+      throw new Error(
+        `cross_checks[${index}].repositories must be an array of repository IDs`,
+      );
+    }
     return {
       id: item.id,
       cwd,
       command: command as string[],
       dependsOn,
+      repositories,
       cleanup,
     };
   });

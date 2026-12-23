@@ -10,6 +10,149 @@ import { runVerify } from "../../src/commands/verify.js";
 import { loadContextState } from "../../src/utils/context-state.js";
 import { loadEvidenceFile } from "../../src/utils/evidence.js";
 
+describe("check repository scope", () => {
+  const originalCwd = process.cwd();
+  const task = ".bscf/tasks/repository-scope";
+  const command = [JSON.stringify([process.execPath, "-e", "process.exit(0)"])];
+  let root: string;
+  let taskDir: string;
+
+  function git(repo: string, ...args: string[]): string {
+    return execFileSync("git", args, { cwd: repo, encoding: "utf8" }).trim();
+  }
+
+  function writeTask(overrides: Record<string, unknown> = {}): void {
+    fs.writeFileSync(path.join(taskDir, "task.json"), JSON.stringify({
+      id: "repository-scope",
+      status: "in_progress",
+      ...overrides,
+    }));
+  }
+
+  function createRepo(name: string): string {
+    const repo = path.join(root, name);
+    fs.mkdirSync(repo, { recursive: true });
+    git(repo, "init", "-q");
+    git(repo, "config", "user.name", "BSCF tests");
+    git(repo, "config", "user.email", "test@example.com");
+    fs.writeFileSync(path.join(repo, "pom.xml"), "<project/>\n");
+    git(repo, "add", "pom.xml");
+    git(repo, "commit", "-qm", "Fixture");
+    return repo;
+  }
+
+  function setupWorkspace(): void {
+    root = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "bscf-check-scope-")));
+    taskDir = path.join(root, task);
+    fs.mkdirSync(taskDir, { recursive: true });
+    writeTask();
+    fs.writeFileSync(path.join(taskDir, "prd.md"), "# Repository scope\n");
+    process.chdir(root);
+  }
+
+  afterEach(() => {
+    process.chdir(originalCwd);
+    fs.rmSync(root, { recursive: true, force: true });
+  });
+
+  it("checks only changed development repositories and retains the same scope and bases after a commit", async () => {
+    setupWorkspace();
+    const operator = createRepo("operator");
+    const merchant = createRepo("merchant");
+    const knowledge = createRepo("knowledge");
+    const knowledgeSite = createRepo("knowledge_base/site");
+    createRepo("clean");
+    fs.writeFileSync(path.join(root, ".bscf", "config.yaml"), "repositories:\n  operator:\n  merchant:\n  knowledge:\n    role: knowledge\n  knowledge-site:\n    path: knowledge_base/site\n    type: backend\n  clean:\n");
+    fs.writeFileSync(path.join(merchant, "Query.sql"), "select 1;\n");
+    fs.writeFileSync(path.join(knowledge, "guide.md"), "Changed notes\n");
+    fs.writeFileSync(path.join(knowledgeSite, "guide.md"), "Changed notes with a build manifest\n");
+    fs.appendFileSync(path.join(operator, "pom.xml"), "\n");
+    git(operator, "add", "pom.xml");
+    const checked = await runCheck({ task, command, json: true });
+    expect(checked.repositories.map(({ id }) => id)).toEqual(["operator", "merchant"]);
+    expect(checked.tests.map(({ name }) => name)).toEqual([
+      expect.stringMatching(/^operator:/), expect.stringMatching(/^merchant:/),
+    ]);
+    expect(loadEvidenceFile(taskDir).repositories).toEqual(checked.repositories);
+    expect(JSON.parse(fs.readFileSync(path.join(taskDir, "task.json"), "utf8"))).not.toHaveProperty("repositories");
+
+    git(merchant, "add", "Query.sql");
+    git(merchant, "commit", "-qm", "Task change");
+    expect(git(merchant, "status", "--porcelain")).toBe("");
+    expect((await runCheck({ task, command, json: true })).repositories).toEqual(checked.repositories);
+
+    writeTask({ repositories: [{ id: "operator", path: "operator" }, { id: "clean", path: "clean" }] });
+    const scoped = await runCheck({ task, command, json: true });
+    expect(scoped.repositories).toEqual([
+      checked.repositories[0],
+      expect.objectContaining({ id: "clean" }),
+    ]);
+  });
+
+  it("uses the current Git worktree or a trusted session directory and keeps a clean workspace unresolved", async () => {
+    setupWorkspace();
+    const api = createRepo("api");
+    createRepo("other");
+    await expect(runCheck({ task, command, json: true })).rejects.toThrow("repository scope is unknown");
+    expect(fs.existsSync(path.join(taskDir, "evidence.json"))).toBe(false);
+
+    const originalSessionDir = process.env.BSCF_SESSION_CWD;
+    try {
+      process.env.BSCF_SESSION_CWD = api;
+      expect((await runCheck({ task, command, json: true })).repositories).toEqual([
+        expect.objectContaining({ path: "api" }),
+      ]);
+    } finally {
+      if (originalSessionDir === undefined) delete process.env.BSCF_SESSION_CWD;
+      else process.env.BSCF_SESSION_CWD = originalSessionDir;
+    }
+
+    fs.unlinkSync(path.join(taskDir, "evidence.json"));
+    const subdir = path.join(api, "src");
+    fs.mkdirSync(subdir);
+    process.chdir(subdir);
+    expect((await runCheck({ task, command, json: true })).repositories).toEqual([
+      expect.objectContaining({ path: "api" }),
+    ]);
+  });
+
+  it("keeps build evidence for an unconfirmed base and verifies only after the original commit is supplied", async () => {
+    setupWorkspace();
+    const api = createRepo("api");
+    const original = git(api, "rev-parse", "HEAD");
+    fs.writeFileSync(path.join(api, "Query.sql"), `select '${"x".repeat(141)}';\n`);
+    git(api, "add", "Query.sql");
+    git(api, "commit", "-qm", "Task change");
+    writeTask({ repositories: [{ id: "api", path: "api" }] });
+    const acceptance = path.join(root, "acceptance.json");
+    fs.writeFileSync(acceptance, JSON.stringify({ items: [{ id: "R1", status: "passed", evidence: "check run" }] }));
+    const verify = { task, acceptance };
+    const checked = await runCheck({ task, command, json: true });
+    expect(checked.status).toBe("passed");
+    expect(checked.repositories[0].baseline_confirmed).toBe(false);
+    expect((await runVerify(verify)).errors).toEqual([
+      expect.stringContaining("Task Git base is unconfirmed for api"),
+    ]);
+
+    writeTask({ repositories: [{ id: "api", path: "api", base: original }] });
+    const repaired = await runCheck({ task, command, json: true });
+    expect(repaired.repositories).toEqual([{ id: "api", path: "api", base: original, baseline_confirmed: true }]);
+    expect(await runVerify(verify)).toMatchObject({ status: "passed" });
+
+    const policy = path.join(root, "format-policy.json");
+    const digest = "a".repeat(64);
+    fs.writeFileSync(policy, JSON.stringify({
+      schema_version: 1, bundle_id: "format", digest,
+      rules: [{ id: "format-sql", enforcement: "required", digest, verifier: "builtin" }],
+      exceptions: [],
+    }));
+    expect(runEvaluate({ task, policy })).toMatchObject({
+      status: "blocked",
+      records: [{ rule_id: "format-sql", status: "failed", findings: ["Query.sql:1 exceeds 140 columns"] }],
+    });
+  });
+});
+
 describe("check, evaluate, and verify chain", () => {
   let root: string;
   const originalCwd = process.cwd();

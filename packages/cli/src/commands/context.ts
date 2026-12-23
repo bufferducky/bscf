@@ -187,10 +187,11 @@ export function checkContext(options: ContextCommandOptions): ReturnType<
 
 export function checkContextFreshness(
   options: ContextCommandOptions,
+  cwd = process.cwd(),
 ): ReturnType<typeof getCacheStatus> & {
   task: string;
 } {
-  const taskDir = resolveTaskDir(process.cwd(), options.task);
+  const taskDir = resolveTaskDir(cwd, options.task);
   const pinsPath = path.join(
     taskDir,
     DIR_NAMES.KNOWLEDGE_CACHE,
@@ -199,23 +200,23 @@ export function checkContextFreshness(
   const pins = loadPins(pinsPath);
   if (!pins || Object.keys(pins.pins).length === 0) {
     return {
-      task: path.relative(process.cwd(), taskDir).split(path.sep).join("/"),
+      task: path.relative(cwd, taskDir).split(path.sep).join("/"),
       current_snapshot_id: null,
       entries: [],
       status: "missing",
     };
   }
-  const status = getCacheStatus(process.cwd(), pins);
+  const status = getCacheStatus(cwd, pins);
   return {
-    task: path.relative(process.cwd(), taskDir).split(path.sep).join("/"),
+    task: path.relative(cwd, taskDir).split(path.sep).join("/"),
     ...status,
   };
 }
 
 export async function syncContext(
   options: ContextCommandOptions,
+  cwd = process.cwd(),
 ): Promise<Record<string, unknown>> {
-  const cwd = process.cwd();
   const taskDir = resolveTaskDir(cwd, options.task);
   const taskJsonPath = path.join(taskDir, FILE_NAMES.TASK_JSON);
   const taskId = readTaskId(taskJsonPath);

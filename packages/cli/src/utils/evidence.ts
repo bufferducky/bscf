@@ -7,6 +7,7 @@ import {
   type EvidenceIndex,
   type EvidenceInput,
   type EvidencePlugin,
+  type EvidenceRepository,
   type EvidenceTest,
 } from "@baisui/bscf-core/contextdb";
 import { FILE_NAMES } from "../constants/paths.js";
@@ -79,6 +80,7 @@ export function buildEvidenceInput(
   taskDir: string,
   tests: EvidenceTest[],
   plugins: EvidencePlugin[],
+  checked?: EvidenceRepository[],
 ): EvidenceInput {
   const paths = evidencePaths(taskDir);
   const contextState = loadContextState(paths.contextState);
@@ -86,7 +88,17 @@ export function buildEvidenceInput(
   for (const repository of Object.values(contextState?.repositories ?? {})) {
     if (repository.lock) repository.lock.lease_until = null;
   }
-  const repositorySnapshots = captureRepositorySnapshots(root, taskDir);
+  const repositorySnapshots = captureRepositorySnapshots(
+    root,
+    taskDir,
+    checked,
+  );
+  if (contextState && checked) {
+    const ids = new Set(checked.map((repo) => repo.id));
+    contextState.repositories = Object.fromEntries(
+      Object.entries(contextState.repositories).filter(([id]) => ids.has(id)),
+    );
+  }
   return {
     task: readTaskJson(taskDir),
     artifacts: readArtifactDigests(taskDir),
