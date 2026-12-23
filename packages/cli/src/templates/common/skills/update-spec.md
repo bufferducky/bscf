@@ -5,7 +5,7 @@ When you learn something valuable (from debugging, implementing, or discussion),
 **Timing**: After completing a task, fixing a bug, or discovering a new pattern
 
 For tasks with a ContextDB binding, propose development standard changes
-against the published document in ContextDB the bound ContextDB. Follow the team's approval
+against the published documents in the bound ContextDB. Follow the team's approval
 process for publication. Keep task findings with their PRD or review evidence.
 The local cache is read-only to the task. The local spec instructions below apply
 to projects that use local specs.

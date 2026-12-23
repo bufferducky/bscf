@@ -5,8 +5,8 @@ description: "Bootstrap project-specific BSCF coding specs with a platform-neutr
 
 # BSCF Spec Bootstrap
 
-For tasks with a ContextDB binding, bind the published the bound ContextDB
-guidelines with `bscf context sync --ensure` and keep the local spec directory
+For tasks with a ContextDB binding, bind the published guidelines from the
+configured knowledge base with `bscf context sync --ensure` and keep the local spec directory
 for workflow pointers. Apply the remaining steps only to projects using local specs.
 
 Use this skill to create or refresh `.bscf/spec/` guidelines from the real codebase. One capable agent owns the full loop: analyze the repository, choose the spec boundaries, write the docs, and verify the result. The workflow does not depend on a specific host, CLI, or agent brand.

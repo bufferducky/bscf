@@ -27,9 +27,9 @@ Creates `.bscf/.developer` (gitignored) + `.bscf/workspace/<your-name>/`.
 ### Spec System
 
 Projects using local specs organize them in `.bscf/spec/` by package and layer.
-For tasks with a ContextDB binding, ContextDB the bound ContextDB is the sole
-development standards source. Read the task's pinned cache copies and use local
-workflow files for BSCF instructions.
+For projects configured with ContextDB, use the bound knowledge base and policy
+bundle as the development standards source. Read the task's pinned cache copies
+and use local workflow files for BSCF instructions.
 
 - `.bscf/spec/<package>/<layer>/index.md` — entry point with **Pre-Development Checklist** + **Quality Check**. Actual guidelines live in the `.md` files it points to.
 - `.bscf/spec/guides/index.md` — cross-package thinking guides.

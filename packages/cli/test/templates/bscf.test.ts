@@ -131,6 +131,27 @@ describe("bscf template constants", () => {
     expect(workflowMdTemplate).toContain("#");
   });
 
+  it("workflowMdTemplate uses ContextDB bindings instead of project-specific assumptions", () => {
+    const forbidden = [
+      "supply-chain",
+      "supply task",
+      "supply tasks",
+      "gyl-specs",
+      "supply_mall_server",
+      "supply_merchant_server",
+      "baisui-supply-ams",
+    ];
+
+    for (const phrase of forbidden) {
+      expect(workflowMdTemplate.toLowerCase()).not.toContain(
+        phrase.toLowerCase(),
+      );
+    }
+    expect(workflowMdTemplate).toContain(
+      "For projects configured with ContextDB",
+    );
+  });
+
   it("keeps BSCF native phase and breadcrumb markers", () => {
     expect(workflowMdTemplate).toMatch(/^## Phase Index$/m);
     for (const phase of ["planning", "planning-inline", "in_progress"]) {

@@ -28,7 +28,7 @@ describe("codex shared skills (from common source)", () => {
     }
   });
 
-  it("routes supply start, resume and short review requests through the same policy and CLI checks", () => {
+  it("routes ContextDB-bound start, resume and short review requests through the same policy and CLI checks", () => {
     const skills = new Map(
       resolveAllAsSkills(AI_TOOLS.codex.templateContext).map((skill) => [
         skill.name,
@@ -45,6 +45,28 @@ describe("codex shared skills (from common source)", () => {
     expect(skills.get("bscf-check")).toContain("binding");
     for (const name of ["continue", "check"]) {
       expect(skills.get("bscf-" + name)).toContain("bscf verify --task");
+    }
+  });
+
+  it("keeps generated shared skills free of project-specific workflow assumptions", () => {
+    const skills = resolveAllAsSkills(AI_TOOLS.codex.templateContext);
+    const forbidden = [
+      "supply-chain",
+      "supply task",
+      "supply tasks",
+      "gyl-specs",
+      "supply_mall_server",
+      "supply_merchant_server",
+      "baisui-supply-ams",
+    ];
+
+    for (const skill of skills) {
+      for (const phrase of forbidden) {
+        expect(
+          skill.content.toLowerCase(),
+          `${skill.name} must not contain ${phrase}`,
+        ).not.toContain(phrase.toLowerCase());
+      }
     }
   });
 
