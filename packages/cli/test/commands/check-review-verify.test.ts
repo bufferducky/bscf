@@ -55,6 +55,98 @@ describe("check repository scope", () => {
     fs.rmSync(root, { recursive: true, force: true });
   });
 
+  it("upgrades only an untouched Python pending placeholder on the next real check", async () => {
+    setupWorkspace();
+    createRepo("api");
+    writeTask({ repositories: [{ id: "api", path: "api" }] });
+    const file = path.join(taskDir, "evidence.json");
+    const legacy = {
+      schema_version: 1, task_id: "repository-scope", status: "pending",
+      current_run: null, input_digest: null, snapshot: null,
+      contextdb: { receipts_digest: null, policy_digest: null, cache_digests: {} },
+      tests: [], plugins: [], warnings: [],
+    };
+    for (const override of [
+      { status: "passed" }, { status: "blocked" }, { current_run: "check-old" },
+      { tests: undefined }, { task_id: "another" }, { gate: null }, { repositories: [] },
+    ]) {
+      const raw = JSON.stringify({ ...legacy, ...override });
+      fs.writeFileSync(file, raw);
+      await expect(runCheck({ task, command })).rejects.toThrow(/legacy evidence/i);
+      expect(fs.readFileSync(file, "utf8")).toBe(raw);
+    }
+    fs.writeFileSync(file, JSON.stringify(legacy));
+    expect(() => loadEvidenceFile(taskDir)).toThrow(/status/);
+    const checked = await runCheck({ task, command, json: true });
+    expect(checked.tests).toHaveLength(1);
+    expect(loadEvidenceFile(taskDir).current_run).toBe(checked.run);
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).not.toHaveProperty("status");
+  });
+
+  it("routes repeated repository commands alongside global checks and blocks on failure", async () => {
+    setupWorkspace();
+    for (const id of ["api", "web"]) createRepo(id);
+    writeTask({ repositories: ["api", "web"].map(id => ({ id, path: id })) });
+    const scoped = (repo: string) => JSON.stringify({
+      repo, argv: [process.execPath, "-e", `process.exit(require('path').basename(process.cwd()) === '${repo}' ? 0 : 1)`],
+    });
+    const repoCommand = [scoped("web"), scoped("api"), scoped("api")];
+    const result = await runCheck({ task, command, repoCommand, json: true });
+    expect(result.status).toBe("passed");
+    expect(result.tests.map(t => t.name.split(":")[0])).toEqual(["api", "api", "api", "web", "web"]);
+    const fail = JSON.stringify({ repo: "web", argv: [process.execPath, "-e", "process.exit(1)"] });
+    const failed = await runCheck({ task, repoCommand: [scoped("api"), fail], json: true });
+    expect(failed.status).toBe("blocked");
+    expect(failed.tests.map(t => t.status)).toEqual(["passed", "blocked"]);
+    const configured = { repositories: { api: { commands: [JSON.parse(command[0])] }, web: [JSON.parse(command[0])] } };
+    fs.writeFileSync(path.join(root, ".bscf/checks.json"), JSON.stringify(configured));
+    expect((await runCheck({ task, json: true })).tests).toHaveLength(2);
+    configured.repositories.web = [];
+    fs.writeFileSync(path.join(root, ".bscf/checks.json"), JSON.stringify(configured));
+    await expect(runCheck({ task, json: true })).rejects.toThrow(/Missing check commands.*web/);
+    expect((await runCheck({ task, command, json: true })).tests).toHaveLength(2);
+  });
+
+  it("rejects bad routing before running any commands or replacing evidence", async () => {
+    setupWorkspace();
+    for (const id of ["api", "web"]) createRepo(id);
+    writeTask({ repositories: ["api", "web"].map(id => ({ id, path: id })) });
+    const first = JSON.stringify({ repo: "api", argv: [process.execPath, "-e", "require('fs').writeFileSync('ran','1')"] });
+    for (const extra of [[], ["{"], ['{"repo":"typo","argv":["git"]}'], ['{"repo":"web","argv":[]}']]) {
+      await expect(runCheck({ task, repoCommand: [first, ...extra] })).rejects.toThrow(/web|repo-command|argv/);
+      expect(fs.existsSync(path.join(root, "api/ran"))).toBe(false);
+      expect(fs.existsSync(path.join(taskDir, "evidence.json"))).toBe(false);
+    }
+  });
+
+  it("distinguishes stale task, repository and context inputs across evaluation and verification", async () => {
+    setupWorkspace();
+    const api = createRepo("api");
+    writeTask({ repositories: [{ id: "api", path: "api" }] });
+    const policy = path.join(root, "policy.json");
+    const digest = "a".repeat(64);
+    fs.writeFileSync(policy, JSON.stringify({
+      schema_version: 1, bundle_id: "tests", digest,
+      rules: [{ id: "tests", enforcement: "required", digest, verifier: "check" }], exceptions: [],
+    }));
+    await runCheck({ task, command, json: true });
+    expect(runEvaluate({ task, policy }).status).toBe("passed");
+    fs.appendFileSync(path.join(taskDir, "prd.md"), "edit");
+    expect(() => runEvaluate({ task, policy })).toThrow(/task artifacts/);
+    fs.appendFileSync(path.join(api, "pom.xml"), "edit");
+    const stateFile = path.join(taskDir, "context-state.json");
+    const state = JSON.parse(fs.readFileSync(stateFile, "utf8"));
+    state.planning.artifact_digest = digest;
+    fs.writeFileSync(stateFile, JSON.stringify(state));
+    const stale = await runVerify({ task });
+    expect(stale.errors.join(" ")).toMatch(/repository snapshot.*task artifacts.*ContextDB/);
+    const file = path.join(taskDir, "evidence.json");
+    const old = JSON.parse(fs.readFileSync(file, "utf8"));
+    delete old.input_digests;
+    fs.writeFileSync(file, JSON.stringify(old));
+    expect(() => runEvaluate({ task, policy })).toThrow(/repository snapshot/);
+  });
+
   it("checks only changed development repositories and retains the same scope and bases after a commit", async () => {
     setupWorkspace();
     const operator = createRepo("operator");
@@ -130,6 +222,7 @@ describe("check repository scope", () => {
     const checked = await runCheck({ task, command, json: true });
     expect(checked.status).toBe("passed");
     expect(checked.repositories[0].baseline_confirmed).toBe(false);
+    expect(checked.baseline_warnings).toEqual([expect.stringMatching(/api.*--worktree-only/)]);
     expect((await runVerify(verify)).errors).toEqual([
       expect.stringContaining("Task Git base is unconfirmed for api"),
     ]);

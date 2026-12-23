@@ -23,10 +23,12 @@ import {
 } from "./context.js";
 import {
   buildEvidenceInput,
+  baselineWarning,
   evidenceInputDigest,
   evidencePaths,
   loadEvidenceFile,
   readTaskJson,
+  staleEvidenceMessage,
 } from "../utils/evidence.js";
 import {
   loadContextState,
@@ -126,10 +128,7 @@ export async function runVerify(
   if (!checked.length)
     errors.push("check evidence has no repository scope, run bscf check again");
   for (const repo of checked)
-    if (!repo.baseline_confirmed)
-      errors.push(
-        `Task Git base is unconfirmed for ${repo.path}. Set task.json.repositories[].base or rerun bscf check --worktree-only if all task changes are uncommitted.`,
-      );
+    if (!repo.baseline_confirmed) errors.push(baselineWarning(repo));
   const input = buildEvidenceInput(
     root,
     taskDir,
@@ -138,11 +137,8 @@ export async function runVerify(
     checked,
   );
   const inputDigest = evidenceInputDigest(input);
-  if (
-    evidence.input_digest !== inputDigest ||
-    evidence.snapshot !== input.snapshot
-  )
-    errors.push("check evidence is stale, run bscf check again");
+  const stale = staleEvidenceMessage(evidence, input, inputDigest);
+  if (stale) errors.push(stale);
   const checkStatus = evidenceStatusForChecks(evidence.tests, evidence.plugins);
   if (checkStatus !== "passed") errors.push("check chain did not pass");
   if (evidence.tests.some((test) => test.status !== "passed"))

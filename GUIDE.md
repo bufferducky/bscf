@@ -183,9 +183,23 @@ python3 ./.bscf/scripts/get_context.py --mode phase --step 2.2 --platform codex
 
 | 命令 | 作用和应检查的结果 |
 | --- | --- |
-| `bscf check` | 运行配置的 lint、类型检查、测试或插件，并保存命令与结果。可重复使用 `--command` 传入 JSON 参数数组，也可在 `.bscf/checks.json` 的 `commands` 中配置。 |
+| `bscf check` | 运行配置的 lint、类型检查、测试或插件，并保存命令与结果。`--command` 在每个选中仓库执行，`--repo-command` 只在指定仓库执行。 |
 | `bscf evaluate` | 对存在策略规则的任务，根据检查证据和策略记录逐规则评估结果。可以使用同步到任务的策略，也支持显式提供 JSON 策略包或 Markdown 策略文档。 |
 | `bscf verify` | 核对当前输入、检查结果、策略评估、验收映射和警告处理，并写入唯一最终门禁结论。 |
+
+多仓任务可以把通用检查与各仓库专属命令放在同一次检查中。例如，任务涉及 `api` 和 `web` 两个仓库时，下面的命令会在两个仓库分别运行 Git 检查，在各自根目录运行对应的测试。
+
+```sh
+bscf check --task "$task_dir" --json \
+  --command '["git","diff","--check"]' \
+  --repo-command '{"repo":"api","argv":["mvn","-pl","service","-am","test"]}' \
+  --repo-command '{"repo":"web","argv":["npm","test"]}'
+```
+
+- 两种参数都可重复，先执行通用命令，再按传入顺序执行该仓库的专属命令。`repo` 必须匹配已选中的仓库 ID，不能用它缩小任务范围。
+- 提供任一命令参数都会替代本轮配置的常规命令。插件与跨仓检查仍按原规则执行。固定命令可以写入 `.bscf/checks.json` 的全局 `commands`，或按仓库配置为 `{"repositories":{"api":{"commands":[["mvn","test"]]},"web":{"commands":[["npm","test"]]}}}`。采用按仓库配置时，每个选中仓库都要有命令，漏配会在执行前报错。
+- `check --json` 返回 `baseline_warnings` 时，请先核对原始提交。即使命令全部通过，未确认基线仍会阻断 `verify`。
+- 旧脚本生成的同一任务空白 `pending` 记录会在重新检查时升级。带历史结果的旧格式需先核实任务、基线和已有证据。检查后若输入变化，按提示核查仓库快照、任务材料或上下文，再重新检查、按需评估并验证。
 
 以快速入门的测试说明任务为例，可将下列结构保存为 `acceptance.json`。实际执行后填写观察到的结果，`id` 对应 PRD 中的验收条目。
 

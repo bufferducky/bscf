@@ -261,7 +261,6 @@ def _initialize_contextdb_state(task_dir: Path, task_id: str) -> bool:
             task_dir / FILE_EVIDENCE: {
                 "schema_version": 1,
                 "task_id": task_id,
-                "status": "pending",
                 "current_run": None,
                 "input_digest": None,
                 "contextdb": {
@@ -273,6 +272,9 @@ def _initialize_contextdb_state(task_dir: Path, task_id: str) -> bool:
                 "tests": [],
                 "plugins": [],
                 "warnings": [],
+                "evaluation_status": None,
+                "evaluations": [],
+                "verification": None,
             },
             context_dir / FILE_KNOWLEDGE_CACHE_PINS: {
                 "schema_version": 1,

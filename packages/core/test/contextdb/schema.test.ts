@@ -60,4 +60,13 @@ describe("ContextDB schemas", () => {
     fixture.gate = null;
     expect(evidenceIndexSchema.safeParse(fixture).success).toBe(false);
   });
+
+  it("validates optional diagnostic digests without requiring them on prior runs", () => {
+    const fixture = loadFixture("evidence.json") as Record<string, unknown>;
+    expect(evidenceIndexSchema.parse(fixture)).not.toHaveProperty("input_digests");
+    fixture.input_digests = { artifacts: "a".repeat(64) };
+    expect(evidenceIndexSchema.parse(fixture).input_digests).toEqual(fixture.input_digests);
+    fixture.input_digests = { artifacts: "invalid" };
+    expect(() => evidenceIndexSchema.parse(fixture)).toThrow(/input_digests.artifacts/);
+  });
 });

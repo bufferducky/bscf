@@ -1,5 +1,6 @@
 import fs from "node:fs";
 import path from "node:path";
+import { isDeepStrictEqual } from "node:util";
 import {
   CONTEXTDB_SCHEMA_VERSION,
   digestJson,
@@ -122,8 +123,33 @@ export function loadKnowledgeReceiptsFile(
   return loadOptional(filePath, knowledgeReceiptsSchema.parse);
 }
 
-export function loadEvidence(filePath: string): EvidenceIndex | null {
-  return loadOptional(filePath, evidenceIndexSchema.parse);
+export function loadEvidence(
+  filePath: string,
+  taskId: string,
+): EvidenceIndex | null {
+  const value = loadOptional(filePath, (raw) => {
+    if (!raw || typeof raw !== "object" || Array.isArray(raw))
+      throw new Error("evidence.json must be a JSON object");
+    return raw;
+  });
+  if (!value) return null;
+  // Only check can replace the old Python initializer, and only after a real run.
+  if ("status" in value) {
+    const initial = createInitialEvidence(taskId);
+    const { status, ...rest } = value;
+    const normalized = {
+      evaluation_status: null,
+      evaluations: [],
+      verification: null,
+      ...rest,
+    };
+    if (status === "pending" && isDeepStrictEqual(normalized, initial))
+      return initial;
+    throw new Error(
+      `Invalid legacy evidence in ${filePath}. Only an empty pending record for this task can be upgraded. Inspect the task ID, prior runs and Git bases before retrying.`,
+    );
+  }
+  return evidenceIndexSchema.parse(value);
 }
 
 export function loadPins(filePath: string): KnowledgeCachePinsDocument | null {

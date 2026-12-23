@@ -27,7 +27,9 @@ import {
 import { resolveTaskDir } from "./context.js";
 import {
   buildEvidenceInput,
+  baselineWarning,
   evidenceInputDigest,
+  evidenceInputDigests,
   readTaskJson,
 } from "../utils/evidence.js";
 import {
@@ -41,6 +43,7 @@ const execFileAsync = promisify(execFile);
 export interface CheckCommandOptions {
   task?: string;
   command?: string[];
+  repoCommand?: string[];
   plugin?: string[];
   worktreeOnly?: boolean;
   timeout?: string;
@@ -64,7 +67,12 @@ export function registerCheckCommand(program: Command): void {
     .option("--task <dir>", "Task directory, relative to the project root")
     .option(
       "--command <json>",
-      "JSON argv array, repeated once per lint/typecheck/test command",
+      "JSON argv array run in EVERY selected repository (repeatable)",
+      collect,
+    )
+    .option(
+      "--repo-command <json>",
+      'Run only in one selected repository, e.g. {"repo":"api","argv":["npm","test"]} (repeatable)',
       collect,
     )
     .option(
@@ -101,6 +109,7 @@ export interface CheckResult {
   plugins: EvidencePlugin[];
   input_digest: string;
   repositories: EvidenceRepository[];
+  baseline_warnings?: string[];
 }
 
 export async function runCheck(
@@ -114,7 +123,7 @@ export async function runCheck(
   const metadata = readTaskJson(taskDir);
   const taskId =
     typeof metadata.id === "string" ? metadata.id : path.basename(taskDir);
-  const previous = loadEvidence(path.join(taskDir, "evidence.json"));
+  const previous = loadEvidence(path.join(taskDir, "evidence.json"), taskId);
   const priorRepositories =
     previous?.task_id === taskId ? previous.repositories : undefined;
   const repositories = resolveTaskRepositories(
@@ -139,28 +148,22 @@ export async function runCheck(
     legacyState?.task_id === taskId ? legacyState.repositories : undefined,
     options.worktreeOnly === true,
   );
-  const paths = initializeTaskContextState(taskDir, taskId);
-  const commandPlan = options.command
-    ? repositories.map((repository) => ({
-        id: repository.id,
-        cwd: repository.gitRoot,
-        commands: parseCommands(options.command ?? []),
-      }))
-    : loadConfiguredRepositoryCommands(root, repositories);
+  const commandPlan =
+    options.command || options.repoCommand
+      ? planExplicitCommands(repositories, options)
+      : loadConfiguredRepositoryCommands(root, repositories);
   const plugins = parsePlugins(options.plugin ?? loadConfiguredPlugins(root));
   const timeout = parseTimeout(options.timeout);
+  const paths = initializeTaskContextState(taskDir, taskId);
+  const baselineWarnings = checkedRepositories
+    .filter((repo) => !repo.baseline_confirmed)
+    .map(baselineWarning);
   const tests: EvidenceTest[] = [];
   if (!options.json) {
     console.log(
       `Checking repositories: ${checkedRepositories.map((repo) => repo.path).join(", ")}`,
     );
-    const unconfirmed = checkedRepositories.filter(
-      (repo) => !repo.baseline_confirmed,
-    );
-    if (unconfirmed.length)
-      console.log(
-        `Git base is unconfirmed for: ${unconfirmed.map((repo) => repo.path).join(", ")}`,
-      );
+    for (const warning of baselineWarnings) console.log(warning);
   }
   for (const plan of commandPlan)
     for (const argv of plan.commands)
@@ -225,6 +228,7 @@ export async function runCheck(
     task_id: taskId,
     current_run: run,
     input_digest: inputDigest,
+    input_digests: evidenceInputDigests(input),
     contextdb: {
       receipts_digest: receipts ? digestJson(receipts) : null,
       policy_digest:
@@ -256,6 +260,7 @@ export async function runCheck(
     task: path.relative(root, taskDir).split(path.sep).join("/"),
     run,
     status,
+    ...(baselineWarnings.length && { baseline_warnings: baselineWarnings }),
     tests,
     plugins: pluginResults,
     input_digest: inputDigest,
@@ -399,14 +404,18 @@ export function parseCommands(values: string[]): string[][] {
     } catch {
       throw new Error(`Invalid check command JSON: ${value}`);
     }
-    if (
-      !Array.isArray(parsed) ||
-      parsed.length === 0 ||
-      parsed.some((part) => typeof part !== "string" || !part)
-    )
-      throw new Error("Check command must be a non-empty JSON argv array");
-    return parsed;
+    return checkArgv(parsed);
   });
+}
+
+function checkArgv(value: unknown): string[] {
+  if (
+    !Array.isArray(value) ||
+    value.length === 0 ||
+    value.some((part) => typeof part !== "string" || !part)
+  )
+    throw new Error("Check command must be a non-empty JSON argv array");
+  return value;
 }
 
 function parsePlugins(values: string[]): CheckPluginSpec[] {
@@ -444,6 +453,56 @@ interface PlannedCommands {
   commands: string[][];
 }
 
+/** 在执行前校验仓库和命令，避免跨仓误跑或漏检后仍生成通过证据。 */
+function planExplicitCommands(
+  repositories: { id: string; gitRoot: string }[],
+  options: CheckCommandOptions,
+): PlannedCommands[] {
+  const common = parseCommands(options.command ?? []);
+  const plans = repositories.map(({ id, gitRoot }) => ({
+    id,
+    cwd: gitRoot,
+    commands: [...common],
+  }));
+  for (const raw of options.repoCommand ?? []) {
+    let spec: unknown;
+    try {
+      spec = JSON.parse(raw);
+    } catch {
+      throw new Error("Invalid --repo-command JSON");
+    }
+    if (
+      !spec ||
+      typeof spec !== "object" ||
+      !("repo" in spec) ||
+      typeof spec.repo !== "string" ||
+      !("argv" in spec)
+    ) {
+      throw new Error(
+        "--repo-command requires a repository ID (repo) and argv array",
+      );
+    }
+    const target = plans.find(({ id }) => id === spec.repo);
+    if (!target) {
+      throw new Error(
+        `Unknown --repo-command repository "${spec.repo}". Selected: ${plans.map((p) => p.id).join(", ")}`,
+      );
+    }
+    target.commands.push(checkArgv(spec.argv));
+  }
+  if (options.repoCommand) requireCommandCoverage(plans);
+  return plans;
+}
+
+function requireCommandCoverage(plans: PlannedCommands[]): void {
+  const missing = plans.filter((plan) => !plan.commands.length);
+  if (missing.length) {
+    throw new Error(
+      `Missing check commands for selected repositories: ${missing.map((p) => p.id).join(", ")}. Configure each repository or supply --repo-command for each one.`,
+    );
+  }
+}
+
 function loadConfiguredRepositoryCommands(
   root: string,
   repositories: { id: string; gitRoot: string }[],
@@ -458,20 +517,20 @@ function loadConfiguredRepositoryCommands(
     typeof configured === "object" &&
     !Array.isArray(configured)
   ) {
-    return repositories
-      .map((repository) => {
-        const entry = (configured as Record<string, unknown>)[repository.id];
-        const commands =
-          entry && typeof entry === "object" && !Array.isArray(entry)
-            ? (entry as Record<string, unknown>).commands
-            : entry;
-        return {
-          id: repository.id,
-          cwd: repository.gitRoot,
-          commands: parseCommandsFromUnknown(commands),
-        };
-      })
-      .filter((plan) => plan.commands.length > 0);
+    const plans = repositories.map((repository) => {
+      const entry = (configured as Record<string, unknown>)[repository.id];
+      const commands =
+        entry && typeof entry === "object" && !Array.isArray(entry)
+          ? (entry as Record<string, unknown>).commands
+          : entry;
+      return {
+        id: repository.id,
+        cwd: repository.gitRoot,
+        commands: parseCommandsFromUnknown(commands),
+      };
+    });
+    requireCommandCoverage(plans);
+    return plans;
   }
   const commands = parseCommands(loadConfiguredCommands(root));
   return repositories.length === 0
@@ -623,7 +682,7 @@ function printCheckResult(result: CheckResult, json?: boolean): void {
   }
   console.log(`Check ${result.status}: ${result.task} (${result.run})`);
   for (const test of result.tests)
-    console.log(`  ${test.status} ${test.command}`);
+    console.log(`  ${test.status} ${test.name} ${test.command}`);
   for (const plugin of result.plugins)
     console.log(`  ${plugin.status} plugin:${plugin.id}`);
 }

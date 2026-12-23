@@ -26,6 +26,7 @@ import {
   evidenceInputDigest,
   evidencePaths,
   loadEvidenceFile,
+  staleEvidenceMessage,
 } from "../utils/evidence.js";
 import { loadContextState } from "../utils/context-state.js";
 import {
@@ -121,11 +122,12 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
     evidence.plugins,
     checked,
   );
-  if (
-    input.snapshot !== evidence.snapshot ||
-    evidenceInputDigest(input) !== evidence.input_digest
-  )
-    throw new Error("Stale check evidence, run bscf check --json again");
+  const stale = staleEvidenceMessage(
+    evidence,
+    input,
+    evidenceInputDigest(input),
+  );
+  if (stale) throw new Error(stale);
   const targets = resolveEvidenceRepositories(root, checked).map(
     (repo, index) => ({
       root: repo.gitRoot,

@@ -227,6 +227,8 @@ export interface EvidenceIndex {
   task_id: string;
   current_run: string | null;
   input_digest: string | null;
+  /** Optional diagnostic breakdown. Only input_digest and snapshot decide freshness. */
+  input_digests?: Record<string, string>;
   contextdb: {
     receipts_digest: string | null;
     policy_digest: string | null;
@@ -647,6 +649,9 @@ function parseEvidenceIndex(input: unknown): EvidenceIndex {
       object.input_digest,
       "evidence index.input_digest",
     ),
+    ...(object.input_digests === undefined ? {} : {
+      input_digests: parseDigestMap(object.input_digests, "evidence index.input_digests"),
+    }),
     contextdb: {
       receipts_digest: requireNullableDigest(
         contextdb.receipts_digest,

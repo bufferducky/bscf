@@ -13,6 +13,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import { createInitialEvidence } from "../../src/utils/context-state.js";
 
 const TEMPLATE_SCRIPTS = path.resolve(
   __dirname,
@@ -82,6 +83,16 @@ describe.skipIf(!hasPython())("task.py meta (task.json.meta access)", () => {
 
   afterEach(() => {
     fs.rmSync(tmp, { recursive: true, force: true });
+  });
+
+  it("creates the same empty evidence as the TypeScript check command", () => {
+    const result = runTask(tmp, "create", "Evidence", "--slug", "evidence", "--description", "check fixture");
+    expect(result.status, result.stderr).toBe(0);
+    const dir = findTaskDir(tmp, "evidence");
+    const file = path.join(tmp, ".bscf", "tasks", dir, "evidence.json");
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toEqual(
+      createInitialEvidence("evidence"),
+    );
   });
 
   it("create --meta (repeatable) populates task.json.meta", () => {

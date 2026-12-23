@@ -126,6 +126,42 @@ export function evidenceInputDigest(input: EvidenceInput): string {
   return digestEvidenceInput(input);
 }
 
+export function baselineWarning(repo: EvidenceRepository): string {
+  return `Task Git base is unconfirmed for ${repo.path}. Set task.json.repositories[].base to the original commit or rerun bscf check --worktree-only if all task changes are uncommitted.`;
+}
+
+export function evidenceInputDigests(
+  input: EvidenceInput,
+): Record<string, string> {
+  return {
+    artifacts: digestJson([input.task, input.artifacts]),
+    context: digestJson([input.context_state, input.receipts, input.pins]),
+    checks: digestJson([input.checks, input.plugins]),
+  };
+}
+
+/** 仅在原有快照或总摘要不一致时定位变化，旧证据缺少分类摘要时不推断原因。 */
+export function staleEvidenceMessage(
+  evidence: EvidenceIndex,
+  input: EvidenceInput,
+  digest: string,
+): string | null {
+  const reasons: string[] = [];
+  if (input.snapshot !== evidence.snapshot) reasons.push("repository snapshot");
+  if (digest === evidence.input_digest && !reasons.length) return null;
+  const previous = evidence.input_digests;
+  if (previous) {
+    const current = evidenceInputDigests(input);
+    if (previous.artifacts && previous.artifacts !== current.artifacts)
+      reasons.push("task artifacts");
+    if (previous.context && previous.context !== current.context)
+      reasons.push("ContextDB state, receipts or pins");
+    if (previous.checks && previous.checks !== current.checks)
+      reasons.push("check or plugin results");
+  }
+  return `Stale check evidence (${reasons.join(", ") || "input digest"} changed). Rerun bscf check --json, then bscf evaluate (if applicable) and bscf verify.`;
+}
+
 export function loadEvidenceFile(taskDir: string): EvidenceIndex {
   const file = evidencePaths(taskDir).evidence;
   const value = JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
