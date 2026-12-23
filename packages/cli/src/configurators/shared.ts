@@ -244,7 +244,7 @@ const SKILL_DESCRIPTIONS: Record<string, string> = {
   "finish-work":
     "Wrap up the current session: verify quality gate passed, remind user to commit, archive completed tasks, and record session progress to the developer journal. Use when done coding and ready to end the session.",
   "before-dev":
-    "Discovers and injects project-specific coding guidelines from .bscf/spec/ before implementation begins. Reads spec indexes, pre-development checklists, and shared thinking guides for the target package. Use when starting a new coding task, before writing any code, switching to a different package, or needing to refresh project conventions and standards.",
+    "Loads the applicable project coding guidelines from the configured ContextDB cache or local .bscf/spec before implementation begins. Validates ContextDB pins and reads the relevant entries[].file documents for the target package and work type. Use when starting a new coding task, before writing any code, switching to a different package, or refreshing project conventions and standards.",
   brainstorm:
     "Guides collaborative requirements discovery before implementation. Creates task directory, seeds PRD, asks high-value questions one at a time, researches technical choices, and converges on MVP scope. Use when requirements are unclear, there are multiple valid approaches, or the user describes a new feature or complex task.",
   check:

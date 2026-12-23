@@ -1,9 +1,17 @@
 Read the relevant development guidelines before starting your task.
 
 For work with a ContextDB binding, run `bscf context sync --ensure --task "<task-path>" --json`
-before implementation or resume. Stop on failure. For a ContextDB-bound task, the bound ContextDB is the only source of development rules. Run `bscf context check --task "<task-path>" --json` and read the relevant pinned
-bound ContextDB documents from the current `entries[].file` paths. Match their
-digests to the latest `contextdb.sync` receipt.
+before implementation or resume. Stop on failure. Then run `bscf context check --task
+"<task-path>" --json`. The check must be `current`, and its pinned entries must match
+the latest successful `contextdb.sync` receipt. Validate every pinned cache entry,
+then read the applicable guideline documents from their `entries[].file` paths.
+The cache directory is not scanned as an unbounded source, and `bscf.kind: policy`
+documents are only the machine-enforced policy subset. Ordinary ContextDB guideline
+documents remain required development material when they apply to the task.
+
+For a ContextDB-bound task, the bound ContextDB is the only source of team
+development rules. Do not treat a missing `.bscf/spec` directory or a
+`Spec: not configured` package line as evidence that the project has no rules.
 
 Execute these steps:
 
@@ -12,7 +20,10 @@ Execute these steps:
    - `design.md` if present for technical design
    - `implement.md` if present for execution order and validation plan
 
-For ContextDB-bound tasks, apply the appropriate project index and referenced documents from the task's pinned ContextDB cache. Skip steps 2–6, which apply to projects using local specs.
+For ContextDB-bound tasks, apply the appropriate project index and referenced
+documents from the task's pinned ContextDB cache. Load only the documents that
+match the affected package and work type, while keeping the full pin set covered
+by the cache check. Skip steps 2–6, which apply to projects using local specs.
 
 2. **Discover packages and their spec layers**:
    ```bash

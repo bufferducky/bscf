@@ -18,6 +18,7 @@ Provides:
 from __future__ import annotations
 
 import argparse
+import json
 import re
 import subprocess
 import sys
@@ -113,15 +114,54 @@ def has_context_binding(repo_root: Path) -> bool:
 
 
 def ensure_context_policy(repo_root: Path, task_dir: Path) -> bool:
-    """Bind the project policy before start, resume and review."""
+    """Bind and validate the project cache before start, resume and review."""
     if not has_context_binding(repo_root):
         return True
     try:
-        result = subprocess.run(
-            ["bscf", "context", "sync", "--ensure", "--task", str(task_dir.resolve())],
-            cwd=repo_root, stdout=sys.stderr, check=False,
+        task_ref = str(task_dir.resolve())
+        sync_result = subprocess.run(
+            ["bscf", "context", "sync", "--ensure", "--task", task_ref, "--json"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
         )
-        return result.returncode == 0
+        if sync_result.stdout:
+            print(sync_result.stdout, file=sys.stderr, end="")
+        if sync_result.stderr:
+            print(sync_result.stderr, file=sys.stderr, end="")
+        if sync_result.returncode != 0:
+            return False
+
+        check_result = subprocess.run(
+            ["bscf", "context", "check", "--task", task_ref, "--json"],
+            cwd=repo_root,
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+        if check_result.stdout:
+            print(check_result.stdout, file=sys.stderr, end="")
+        if check_result.stderr:
+            print(check_result.stderr, file=sys.stderr, end="")
+        if check_result.returncode != 0:
+            return False
+        try:
+            check = json.loads(check_result.stdout)
+        except json.JSONDecodeError:
+            print("ContextDB cache check returned invalid JSON.", file=sys.stderr)
+            return False
+        if check.get("status") != "current":
+            print(
+                f"ContextDB cache is not current: {check.get('status', 'unknown')}",
+                file=sys.stderr,
+            )
+            return False
+        return True
     except OSError as error:
         print(f"Cannot load ContextDB policy: {error}", file=sys.stderr)
         return False

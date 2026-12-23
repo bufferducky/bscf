@@ -2764,6 +2764,65 @@ describe("regression: issue #252 polyrepo Git context", () => {
   });
 });
 
+describe("regression: ContextDB package guideline discovery", () => {
+  let tmpDir: string;
+  const pythonCmd = process.platform === "win32" ? "python" : "python3";
+
+  beforeEach(() => {
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-contextdb-packages-"));
+    const scriptsDir = path.join(tmpDir, ".bscf", "scripts");
+    for (const [relativePath, content] of getAllScripts()) {
+      const absPath = path.join(scriptsDir, relativePath);
+      fs.mkdirSync(path.dirname(absPath), { recursive: true });
+      fs.writeFileSync(absPath, content, "utf-8");
+    }
+    fs.mkdirSync(path.join(tmpDir, ".bscf", "tasks"), { recursive: true });
+    fs.writeFileSync(
+      path.join(tmpDir, ".bscf", "config.yaml"),
+      [
+        "contextdb:",
+        "  knowledge_base: team-specs",
+        "  policy_bundle: team-backend",
+        "packages:",
+        "  module_a:",
+        "    path: module-a",
+        "    git: true",
+        "",
+      ].join("\n"),
+      "utf-8",
+    );
+  });
+
+  afterEach(() => {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  });
+
+  it("reports ContextDB guidelines instead of treating missing local specs as no rules", () => {
+    const runnerPath = path.join(tmpDir, "run-packages.py");
+    fs.writeFileSync(
+      runnerPath,
+      [
+        "import sys",
+        "from pathlib import Path",
+        "sys.path.insert(0, str(Path.cwd() / '.bscf' / 'scripts'))",
+        "from common.packages_context import get_context_packages_text",
+        "print(get_context_packages_text(Path.cwd()))",
+        "",
+      ].join("\n"),
+      "utf-8",
+    );
+
+    const output = execSync(`${pythonCmd} ${JSON.stringify(runnerPath)}`, {
+      cwd: tmpDir,
+      encoding: "utf-8",
+    });
+
+    expect(output).toContain("Guideline source: ContextDB (team-specs / team-backend)");
+    expect(output).toContain("Spec: provided by the project ContextDB binding");
+    expect(output).not.toContain("Spec: not configured");
+  });
+});
+
 describe("regression: current-task path normalization", () => {
   let tmpDir: string;
   const pythonCmd = process.platform === "win32" ? "python" : "python3";

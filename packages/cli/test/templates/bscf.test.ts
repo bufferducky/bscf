@@ -13,6 +13,7 @@ import {
   commonGitContext,
   commonTaskQueue,
   commonTaskUtils,
+  commonTaskStore,
   commonActiveTask,
   commonCliAdapter,
   getDeveloperScript,
@@ -150,6 +151,12 @@ describe("bscf template constants", () => {
     expect(workflowMdTemplate).toContain(
       "For projects configured with ContextDB",
     );
+  });
+
+  it("task start validates the ContextDB cache after sync", () => {
+    expect(commonTaskStore).toContain('"context", "sync", "--ensure"');
+    expect(commonTaskStore).toContain('"context", "check"');
+    expect(commonTaskStore).toContain('check.get("status") != "current"');
   });
 
   it("keeps BSCF native phase and breadcrumb markers", () => {

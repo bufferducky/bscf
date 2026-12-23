@@ -11,10 +11,14 @@ Provides:
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 
+from .bscf_config import get_contextdb_binding
 from .config import _is_true_config_value, get_default_package, get_packages, get_repositories, get_spec_scope
 from .paths import (
+    DIR_KNOWLEDGE_CACHE,
+    FILE_KNOWLEDGE_CACHE_PINS,
     DIR_SPEC,
     DIR_WORKFLOW,
     get_current_task,
@@ -26,6 +30,92 @@ from .tasks import load_task
 # =============================================================================
 # Internal Helpers
 # =============================================================================
+
+
+def _read_json(path: Path) -> dict | None:
+    """Read a small BSCF metadata file without making package discovery fail."""
+    try:
+        value = json.loads(path.read_text(encoding="utf-8"))
+    except (FileNotFoundError, OSError, UnicodeDecodeError, json.JSONDecodeError):
+        return None
+    return value if isinstance(value, dict) else None
+
+
+def _contextdb_summary(repo_root: Path) -> dict | None:
+    """Describe the configured ContextDB source and task cache availability.
+
+    Package discovery only reports cache metadata. ContextDB's CLI remains the
+    authority for digest validation and policy binding.
+    """
+    try:
+        binding = get_contextdb_binding(repo_root)
+    except ValueError as error:
+        return {"status": "invalid", "error": str(error)}
+    if not binding:
+        return None
+
+    summary: dict = {
+        "knowledgeBase": binding["knowledge_base"],
+        "policyBundle": binding.get("policy_bundle") or None,
+        "status": "bound",
+        "pinnedDocuments": 0,
+    }
+    task_ref = get_current_task(repo_root)
+    if not task_ref:
+        return summary
+
+    task_dir = Path(task_ref)
+    if not task_dir.is_absolute():
+        task_dir = repo_root / task_dir
+    pins_path = task_dir / DIR_KNOWLEDGE_CACHE / FILE_KNOWLEDGE_CACHE_PINS
+    pins = _read_json(pins_path)
+    if not pins or not isinstance(pins.get("pins"), dict):
+        summary["status"] = "missing"
+        return summary
+
+    pin_items = pins["pins"]
+    summary["pinnedDocuments"] = len(pin_items)
+    index = _read_json(
+        repo_root / DIR_WORKFLOW / "cache" / "contextdb" / "index.json"
+    )
+    documents = index.get("documents", {}) if index else {}
+    missing = 0
+    for key in pin_items:
+        document = documents.get(key)
+        if not isinstance(document, dict) or not document.get("file"):
+            missing += 1
+            continue
+        cache_file = Path(str(document["file"]))
+        if not cache_file.is_absolute():
+            cache_file = repo_root / cache_file
+        if not cache_file.is_file():
+            missing += 1
+    summary["status"] = "available" if missing == 0 else "missing"
+    if missing:
+        summary["missingDocuments"] = missing
+    return summary
+
+
+def _append_contextdb_summary(lines: list[str], summary: dict | None) -> None:
+    """Render the project guideline source without loading document bodies."""
+    if not summary:
+        return
+    if summary.get("status") == "invalid":
+        lines.append("Guideline source: ContextDB (invalid configuration)")
+        lines.append(f"ContextDB error: {summary.get('error', 'unknown error')}")
+        return
+    policy = summary.get("policyBundle")
+    policy_text = f" / {policy}" if policy else ""
+    lines.append(
+        f"Guideline source: ContextDB ({summary.get('knowledgeBase', 'unknown')}{policy_text})"
+    )
+    lines.append(
+        f"ContextDB cache: {summary.get('status', 'unknown')}"
+        f" ({summary.get('pinnedDocuments', 0)} pinned documents)"
+    )
+    if summary.get("missingDocuments"):
+        lines.append(f"Missing cache documents: {summary['missingDocuments']}")
+    lines.append("Use bscf context check to validate digests and read applicable entries[].file documents.")
 
 def _scan_spec_layers(spec_dir: Path, package: str | None = None) -> list[str]:
     """Scan spec directory for available layers (subdirectories).
@@ -130,6 +220,7 @@ def get_packages_section(repo_root: Path) -> str:
     lines: list[str] = []
     lines.append("## PACKAGES")
     repositories = get_repositories(repo_root)
+    _append_contextdb_summary(lines, _contextdb_summary(repo_root))
 
     if not pkg_info and repositories:
         lines.append("(polyrepo Workspace)")
@@ -169,10 +260,14 @@ def get_context_packages_text(repo_root: Path | None = None) -> str:
     pkg_info = get_packages_info(repo_root)
     repositories = get_repositories(repo_root)
     lines: list[str] = []
+    contextdb = _contextdb_summary(repo_root)
 
     if not pkg_info and repositories:
         lines.append("Polyrepo Workspace (independent Git repositories)")
         lines.append("")
+        _append_contextdb_summary(lines, contextdb)
+        if contextdb:
+            lines.append("")
         for repo_id, repo in repositories.items():
             lines.append(f"### {repo_id}")
             lines.append(f"Path: {repo.get('path', repo_id)}")
@@ -184,6 +279,9 @@ def get_context_packages_text(repo_root: Path | None = None) -> str:
         spec_dir = repo_root / DIR_WORKFLOW / DIR_SPEC
         lines.append("Single-repo project (no packages configured)")
         lines.append("")
+        _append_contextdb_summary(lines, contextdb)
+        if contextdb:
+            lines.append("")
         layers = _scan_spec_layers(spec_dir)
         if layers:
             lines.append(f"Spec layers: {', '.join(layers)}")
@@ -198,6 +296,9 @@ def get_context_packages_text(repo_root: Path | None = None) -> str:
 
     lines.append("## PACKAGES")
     lines.append("")
+    _append_contextdb_summary(lines, contextdb)
+    if contextdb:
+        lines.append("")
     for pkg in pkg_info:
         default_tag = " (default)" if pkg["default"] else ""
         type_tag = f" [{pkg['type']}]" if pkg["type"] != "local" else ""
@@ -214,6 +315,8 @@ def get_context_packages_text(repo_root: Path | None = None) -> str:
             lines.append(f"Spec layers: {', '.join(pkg['specLayers'])}")
             for layer in pkg["specLayers"]:
                 lines.append(f"  - .bscf/spec/{pkg['name']}/{layer}/index.md")
+        elif contextdb:
+            lines.append("Spec: provided by the project ContextDB binding")
         else:
             lines.append("Spec: not configured")
         lines.append("")
@@ -235,32 +338,44 @@ def get_context_packages_json(repo_root: Path | None = None) -> dict:
 
     pkg_info = get_packages_info(repo_root)
     repositories = get_repositories(repo_root)
+    contextdb = _contextdb_summary(repo_root)
 
     if not pkg_info and repositories:
-        return {
+        result = {
             "mode": "polyrepo",
             "repositories": [
                 {"id": name, "path": value.get("path", name), "type": value.get("type", "backend")}
                 for name, value in repositories.items()
             ],
         }
+        if contextdb:
+            result["guidelineSource"] = "contextdb"
+            result["contextdb"] = contextdb
+        return result
 
     if not pkg_info:
         spec_dir = repo_root / DIR_WORKFLOW / DIR_SPEC
         layers = _scan_spec_layers(spec_dir)
-        return {
+        result = {
             "mode": "single-repo",
             "specLayers": layers,
         }
+        if contextdb:
+            result["guidelineSource"] = "contextdb"
+            result["contextdb"] = contextdb
+        return result
 
     default_pkg = get_default_package(repo_root)
     spec_scope = get_spec_scope(repo_root)
     task_pkg = _get_active_task_package(repo_root)
-
-    return {
+    result = {
         "mode": "monorepo",
         "packages": pkg_info,
         "defaultPackage": default_pkg,
         "specScope": spec_scope,
         "activeTaskPackage": task_pkg,
     }
+    if contextdb:
+        result["guidelineSource"] = "contextdb"
+        result["contextdb"] = contextdb
+    return result
