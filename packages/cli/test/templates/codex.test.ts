@@ -90,7 +90,10 @@ describe("codex shared skills (from common source)", () => {
       "Write the complete question in the chat first",
     );
     expect(brainstorm?.content).toContain(
-      "Leave the question dialog as the last action",
+      "If `request_user_input_async` is available, call it immediately",
+    );
+    expect(brainstorm?.content).toContain(
+      "After calling `request_user_input_async`, do not send another assistant message",
     );
     expect(brainstorm?.content).toContain(
       "treat the next user message as the answer",

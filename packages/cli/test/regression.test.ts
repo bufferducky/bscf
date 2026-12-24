@@ -7669,7 +7669,10 @@ print(len(entries))
         "Write the complete question in the chat first",
       );
       expect(content, relativePath).toContain(
-        "Leave the question dialog as the last action",
+        "If `request_user_input_async` is available, call it immediately",
+      );
+      expect(content, relativePath).toContain(
+        "After calling `request_user_input_async`, do not send another assistant message",
       );
       expect(content, relativePath).toContain(
         "treat the next user message as the answer",

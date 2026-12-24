@@ -19,8 +19,8 @@ A structured question dialog is a convenience layer. The chat message is the dur
 When asking a clarification question:
 
 1. Write the complete question in the chat first. Give it a stable label such as `Q1`, include every option, the recommendation, the trade-offs, and the format for a direct reply.
-2. If the host provides a structured question dialog, open it only after the chat copy is visible and use the same question and options.
-3. Leave the question dialog as the last action of the clarification turn. Do not send a placeholder, completion message, or summary that omits the question while waiting for the answer.
+2. If `request_user_input_async` is available, call it immediately after the chat copy is visible. Pass exactly one question object and use the same question and options. On Codex Desktop, this call is required for every clarification question.
+3. After calling `request_user_input_async`, do not send another assistant message in the same turn. The tool call must be the last action of the clarification turn. Do not send a placeholder, completion message, or second copy of the question while waiting for the answer.
 4. If the dialog closes, is rejected, or is missed, treat the next user message as the answer. Accept both `回答 Q1 ...` and ordinary text replies, then continue from that question.
 5. Ask one question at a time and preserve the stable label in the PRD and later planning summary.
 
