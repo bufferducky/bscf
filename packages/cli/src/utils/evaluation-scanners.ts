@@ -1,7 +1,11 @@
 import { execFileSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { EvaluationResultInput } from "@baisui/bscf-core/contextdb";
+import type {
+  EvaluationResultInput,
+  SensitiveFinding,
+} from "@baisui/bscf-core/contextdb";
 
 const SOURCE_EXTENSIONS = new Set([
   ".java",
@@ -22,6 +26,7 @@ const SOURCE_EXTENSIONS = new Set([
 interface ChangedFile {
   relative: string;
   content: string;
+  baseline: string | null;
 }
 
 /**
@@ -48,9 +53,9 @@ export function runBuiltinEvaluation(
     id.includes("secret") || id.includes("logging")
       ? scanSensitiveValues(files)
       : id.includes("danger") || id.includes("path")
-        ? scanDangerousPaths(files)
+        ? { findings: scanDangerousPaths(files) }
         : id.includes("format")
-          ? scanFormatting(files)
+          ? { findings: scanFormatting(files) }
           : null;
   if (!scan) {
     return {
@@ -59,10 +64,13 @@ export function runBuiltinEvaluation(
       reason: `no built-in scanner is registered for '${ruleId}'`,
     };
   }
-  const findings = scan;
+  const findings = scan.findings;
   return {
     status: findings.length === 0 ? "passed" : "failed",
     findings,
+    ...("sensitive_findings" in scan && {
+      sensitive_findings: scan.sensitive_findings,
+    }),
     reason:
       findings.length === 0
         ? "built-in scan passed"
@@ -97,28 +105,91 @@ function readChangedFiles(root: string, base: string): ChangedFile[] {
   return names.flatMap((relative) => {
     const file = path.join(root, relative);
     if (!fs.existsSync(file) || !fs.lstatSync(file).isFile()) return [];
-    return [{ relative, content: fs.readFileSync(file, "utf8") }];
+    let baseline: string | null = null;
+    if (base) {
+      try {
+        baseline = git(root, ["show", `${base}:${relative}`]);
+      } catch {
+        baseline = null;
+      }
+    }
+    return [{ relative, content: fs.readFileSync(file, "utf8"), baseline }];
   });
 }
 
-function scanSensitiveValues(files: ChangedFile[]): string[] {
+function scanSensitiveValues(files: ChangedFile[]): {
+  findings: string[];
+  sensitive_findings: SensitiveFinding[];
+} {
   const findings: string[] = [];
+  const sensitive_findings: SensitiveFinding[] = [];
   const assignment =
-    /(?:password|passwd|secret|token|access[_-]?token|private[_-]?key)\s*[:=]\s*["']([^"']+)["']/iu;
+    /(?<key>password|passwd|secret|token|access[_-]?token|private[_-]?key)\s*[:=]\s*["'](?<value>[^"']+)["']/iu;
   for (const file of files) {
+    const baselineOccurrences = new Map<string, number[]>();
+    if (file.baseline !== null) {
+      for (const [index, line] of file.baseline.split(/\r?\n/u).entries()) {
+        const match = assignment.exec(line);
+        if (!match?.groups) continue;
+        const signature = sensitiveSignature(
+          match.groups.key,
+          match.groups.value,
+        );
+        const lines = baselineOccurrences.get(signature) ?? [];
+        lines.push(index + 1);
+        baselineOccurrences.set(signature, lines);
+      }
+    }
+    const seenCurrent = new Map<string, number>();
     for (const [index, line] of file.content.split(/\r?\n/u).entries()) {
       if (/^(?:\s*\/\/|\s*#|\s*\*)/u.test(line)) continue;
+      const match = assignment.exec(line);
       if (
-        assignment.test(line) &&
+        match?.groups &&
         !/(redacted|example|placeholder|changeme)/iu.test(line)
       ) {
+        const signature = sensitiveSignature(
+          match.groups.key,
+          match.groups.value,
+        );
+        const occurrence = seenCurrent.get(signature) ?? 0;
+        seenCurrent.set(signature, occurrence + 1);
+        const baselineLines = baselineOccurrences.get(signature) ?? [];
+        const baselineLine = baselineLines[occurrence] ?? null;
+        const classification: SensitiveFinding["classification"] =
+          baselineLine === null
+            ? file.baseline === null
+              ? "unknown"
+              : "new"
+            : "historical";
+        const id = findingId(file.relative, index + 1, signature);
+        const sensitiveFinding: SensitiveFinding = {
+          id,
+          path: file.relative,
+          current_line: index + 1,
+          baseline_line: baselineLine,
+          classification,
+          exposure_expanded: classification !== "historical",
+        };
+        sensitive_findings.push(sensitiveFinding);
         findings.push(
-          `${file.relative}:${index + 1} contains a sensitive value`,
+          `${file.relative}:${index + 1} contains a sensitive value (finding ${id}, ${classification})`,
         );
       }
     }
   }
-  return findings;
+  return { findings, sensitive_findings };
+}
+
+function sensitiveSignature(key: string, value: string): string {
+  return `${key.toLowerCase()}=${value}`;
+}
+
+function findingId(relative: string, line: number, signature: string): string {
+  return createHash("sha256")
+    .update(`${relative}:${line}:${signature}`)
+    .digest("hex")
+    .slice(0, 16);
 }
 
 function scanDangerousPaths(files: ChangedFile[]): string[] {

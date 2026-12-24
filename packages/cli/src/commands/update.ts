@@ -2780,6 +2780,7 @@ export async function update(options: UpdateOptions): Promise<void> {
           creator: "bscf-update",
           assignee: currentDeveloper,
           createdAt: todayStr,
+          meta: { acceptance_version: 2 },
         });
 
         // Write task.json

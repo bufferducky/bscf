@@ -30,6 +30,13 @@ export type EvaluationVerifier =
   | "plugin"
   | "manual";
 export type EvaluationSummaryStatus = "pending" | "passed" | "blocked";
+export type EvidenceCheckKind =
+  | "test"
+  | "compile"
+  | "lint"
+  | "typecheck"
+  | "other";
+export type TestQualification = "qualified" | "not_test" | "unknown";
 
 export interface ContextDbDocumentSource {
   kb_id: string;
@@ -140,6 +147,11 @@ export interface ContextDbDocumentPage {
 }
 
 export interface EvidenceTest {
+  id?: string;
+  repository?: string;
+  kind?: EvidenceCheckKind;
+  test_qualification?: TestQualification;
+  test_count?: number | null;
   name: string;
   command: string;
   status: EvidenceStatus;
@@ -152,6 +164,9 @@ export interface EvidencePlugin {
   digest: string;
   status: EvidenceStatus;
   findings: string[];
+  kind?: EvidenceCheckKind;
+  test_qualification?: TestQualification;
+  trusted?: boolean;
 }
 
 export interface EvidenceWarning {
@@ -212,6 +227,12 @@ export interface EvaluationSummary {
   records: EvaluationRecord[];
   blocking_rules: string[];
   warning_rules: string[];
+  diagnostics?: {
+    code: string;
+    rule_id?: string;
+    message: string;
+    blocking: boolean;
+  }[];
   recorded_at: string;
 }
 
@@ -241,6 +262,12 @@ export interface EvidenceIndex {
   warnings: EvidenceWarning[];
   evaluation_status?: EvaluationSummaryStatus | null;
   evaluations?: EvaluationRecord[];
+  evaluation_diagnostics?: {
+    code: string;
+    rule_id?: string;
+    message: string;
+    blocking: boolean;
+  }[];
   verification: EvidenceVerification | null;
 }
 
@@ -708,6 +735,40 @@ function parseEvidenceIndex(input: unknown): EvidenceIndex {
                 `evidence index.evaluations[${index}]`,
               ),
           ),
+    evaluation_diagnostics:
+      object.evaluation_diagnostics === null || object.evaluation_diagnostics === undefined
+        ? []
+        : requireArray(
+            object.evaluation_diagnostics,
+            "evidence index.evaluation_diagnostics",
+          ).map((diagnostic, index) => {
+            const value = requireObject(
+              diagnostic,
+              `evidence index.evaluation_diagnostics[${index}]`,
+            );
+            return {
+              code: requireNonEmptyString(
+                value.code,
+                `evidence index.evaluation_diagnostics[${index}].code`,
+              ),
+              ...(value.rule_id === undefined
+                ? {}
+                : {
+                    rule_id: requireNonEmptyString(
+                      value.rule_id,
+                      `evidence index.evaluation_diagnostics[${index}].rule_id`,
+                    ),
+                  }),
+              message: requireNonEmptyString(
+                value.message,
+                `evidence index.evaluation_diagnostics[${index}].message`,
+              ),
+              blocking: requireBoolean(
+                value.blocking,
+                `evidence index.evaluation_diagnostics[${index}].blocking`,
+              ),
+            };
+          }),
     verification: object.verification === null || object.verification === undefined
       ? null
       : parseEvidenceVerification(object.verification, "evidence index.verification"),
@@ -836,6 +897,41 @@ function parseEvidenceVerificationRecovery(
 function parseEvidenceTest(input: unknown, label: string): EvidenceTest {
   const object = requireObject(input, label);
   return {
+    ...(object.id === undefined
+      ? {}
+      : { id: requireNonEmptyString(object.id, `${label}.id`) }),
+    ...(object.repository === undefined
+      ? {}
+      : { repository: requireNonEmptyString(object.repository, `${label}.repository`) }),
+    ...(object.kind === undefined
+      ? {}
+      : {
+          kind: requireEnum(
+            object.kind,
+            ["test", "compile", "lint", "typecheck", "other"],
+            `${label}.kind`,
+          ) as EvidenceTest["kind"],
+        }),
+    ...(object.test_qualification === undefined
+      ? {}
+      : {
+          test_qualification: requireEnum(
+            object.test_qualification,
+            ["qualified", "not_test", "unknown"],
+            `${label}.test_qualification`,
+          ) as EvidenceTest["test_qualification"],
+        }),
+    ...(object.test_count === undefined
+      ? {}
+      : {
+          test_count:
+            object.test_count === null
+              ? null
+              : requireNullableNonNegativeNumber(
+                  object.test_count,
+                  `${label}.test_count`,
+                ),
+        }),
     name: requireNonEmptyString(object.name, `${label}.name`),
     command: requireNonEmptyString(object.command, `${label}.command`),
     status: requireEnum(object.status, ["pending", "passed", "blocked"], `${label}.status`),
@@ -851,6 +947,27 @@ function parseEvidencePlugin(input: unknown, label: string): EvidencePlugin {
     digest: requireDigest(object.digest, `${label}.digest`),
     status: requireEnum(object.status, ["pending", "passed", "blocked"], `${label}.status`),
     findings: requireStringArray(object.findings, `${label}.findings`),
+    ...(object.kind === undefined
+      ? {}
+      : {
+          kind: requireEnum(
+            object.kind,
+            ["test", "compile", "lint", "typecheck", "other"],
+            `${label}.kind`,
+          ) as EvidencePlugin["kind"],
+        }),
+    ...(object.test_qualification === undefined
+      ? {}
+      : {
+          test_qualification: requireEnum(
+            object.test_qualification,
+            ["qualified", "not_test", "unknown"],
+            `${label}.test_qualification`,
+          ) as EvidencePlugin["test_qualification"],
+        }),
+    ...(object.trusted === undefined
+      ? {}
+      : { trusted: requireBoolean(object.trusted, `${label}.trusted`) }),
   };
 }
 

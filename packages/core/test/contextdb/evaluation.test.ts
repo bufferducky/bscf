@@ -242,4 +242,47 @@ describe("ContextDB policy evaluation", () => {
       }).status,
     ).toBe("blocked");
   });
+
+  it("allows unchanged sensitive assignments only with per-finding review", () => {
+    const id = "backend-logging-secrets";
+    const finding = {
+      id: "finding-1",
+      path: "Service.java",
+      current_line: 2,
+      baseline_line: 1,
+      classification: "historical" as const,
+      exposure_expanded: false,
+    };
+    const result = evaluatePolicy({
+      policy: policy([{ id, enforcement: "required", digest }]),
+      check_status: "passed",
+      tests: [passedTest],
+      plugins: noPlugins,
+      diff_digest: digest,
+      check_input_digest: digest,
+      builtin_results: {
+        [id]: {
+          status: "failed",
+          findings: ["Service.java:2 contains a sensitive value (finding finding-1, historical)"],
+          sensitive_findings: [finding],
+        },
+      },
+      ai_results: {
+        [id]: {
+          status: "passed",
+          reason: "Compared the assignment with the task baseline and checked exposure paths.",
+          sensitive_reviews: [
+            {
+              finding_id: "finding-1",
+              exposure_expanded: false,
+              reason: "The assignment is unchanged and no new exposure path was added.",
+            },
+          ],
+        },
+      },
+    });
+
+    expect(result.status).toBe("passed");
+    expect(result.records[0]?.status).toBe("passed");
+  });
 });

@@ -143,7 +143,12 @@ def capture(root: Path, task: Path, directory: Path, args: argparse.Namespace) -
     inputs = input_hashes(root, task, args.gate)
     states = [snapshot(repo, base, directory) for repo, base in repositories]
     directory.mkdir(parents=True, exist_ok=True)
-    run.mkdir(exist_ok=False)
+    try:
+        run.mkdir(exist_ok=False)
+    except FileExistsError as exc:
+        raise ValueError(
+            f"Review run already exists: {run}. Keep the existing capture and use a new --run ID."
+        ) from exc
     save(run / "capture.json", {
         "schema_version": VERSION, "project": str(root), "task": str(task),
         "gates": args.gate, "inputs": inputs, "repositories": states,
@@ -224,8 +229,15 @@ def verify(root: Path, task: Path, directory: Path, args: argparse.Namespace) ->
     result = load(result_path)
     if latest.get("sha256") != file_hash(result_path):
         raise StaleEvidence("The review result changed. Run a fresh review.")
+    if result.get("status") != "passed":
+        raise StaleEvidence(
+            "The latest review is blocked or read-only "
+            f"(blocking_issues={result.get('blocking_issues')}, "
+            f"validation_gaps={result.get('validation_gaps')}). "
+            "Resolve the recorded issues, write a new report, and record a new run."
+        )
     if (
-        result.get("status") != "passed" or result.get("scope") != "full"
+        result.get("scope") != "full"
         or type(result.get("blocking_issues")) is not int or result["blocking_issues"] != 0
         or type(result.get("validation_gaps")) is not int or result["validation_gaps"] != 0
     ):

@@ -24,13 +24,44 @@ export interface EvaluationInput {
   builtin_results?: Record<string, EvaluationResultInput>;
   trusted_plugin_ids?: string[];
   trusted_plugin_digests?: Record<string, string>;
+  strict_sensitive_history?: boolean;
   now?: Date;
+}
+
+export type SensitiveFindingClassification = "historical" | "new" | "unknown";
+
+export interface SensitiveFinding {
+  id: string;
+  path: string;
+  current_line: number;
+  baseline_line: number | null;
+  classification: SensitiveFindingClassification;
+  exposure_expanded: boolean;
 }
 
 export interface EvaluationResultInput {
   status: "passed" | "failed" | "unknown" | "skipped";
   findings?: string[];
   reason?: string | null;
+  sensitive_findings?: SensitiveFinding[];
+  sensitive_reviews?: {
+    finding_id: string;
+    exposure_expanded: boolean;
+    reason: string;
+  }[];
+}
+
+export interface EvaluationDiagnostic {
+  code:
+    | "missing_input"
+    | "missing_rule"
+    | "missing_reason"
+    | "violation"
+    | "invalid_binding"
+    | "stale_check";
+  rule_id?: string;
+  message: string;
+  blocking: boolean;
 }
 
 /**
@@ -48,6 +79,24 @@ export function evaluatePolicy(input: EvaluationInput): EvaluationSummary {
   const records = policy.rules.map((rule) =>
     evaluateRule(rule, policy, input, evidenceDigest, recordedAt),
   );
+  const diagnostics: EvaluationDiagnostic[] = [];
+  for (const record of records) {
+    if (record.status === "failed") {
+      diagnostics.push({
+        code: "violation",
+        rule_id: record.rule_id,
+        message: record.reason ?? `Policy rule '${record.rule_id}' failed`,
+        blocking: record.enforcement === "required",
+      });
+    } else if (record.status === "unknown") {
+      diagnostics.push({
+        code: "missing_input",
+        rule_id: record.rule_id,
+        message: record.reason ?? `Policy rule '${record.rule_id}' has no result`,
+        blocking: record.enforcement === "required" && record.on_unknown === "block",
+      });
+    }
+  }
   const blockingRules = records
     .filter((record) => isBlocking(record, policy))
     .map((record) => record.rule_id);
@@ -74,6 +123,7 @@ export function evaluatePolicy(input: EvaluationInput): EvaluationSummary {
     records,
     blocking_rules: blockingRules,
     warning_rules: warningRules,
+    diagnostics,
     recorded_at: recordedAt,
   };
 }
@@ -127,9 +177,38 @@ function evaluateRule(
     const mandatory = rule.id === "backend-logging-secrets" && rule.enforcement === "required";
     const review = readExternalResult(input.ai_results?.[rule.id], "AI semantic evaluator");
     if (mandatory || (input.ai_results?.[rule.id] && review.status !== "skipped")) {
-      if (review.status === "failed" || status === "failed") {
+      const scannerFindings = input.builtin_results?.[rule.id]?.sensitive_findings ?? [];
+      const reviews = input.ai_results?.[rule.id]?.sensitive_reviews ?? [];
+      const reviewIds = new Set(reviews.map((item) => item.finding_id));
+      const historicalReviewPassed =
+        scannerFindings.length > 0 &&
+        scannerFindings.every(
+          (finding) =>
+            finding.classification === "historical" &&
+            !finding.exposure_expanded &&
+            !input.strict_sensitive_history &&
+            reviews.some(
+              (item) =>
+                item.finding_id === finding.id &&
+                !item.exposure_expanded &&
+                item.reason.trim().length > 0,
+            ),
+        ) &&
+        reviews.length === reviewIds.size &&
+        reviews.every(
+          (item) =>
+            item.reason.trim().length > 0 &&
+            scannerFindings.some((finding) => finding.id === item.finding_id),
+        );
+      if (status === "failed" && historicalReviewPassed && review.status === "passed") {
+        status = "passed";
+        reason = "all sensitive findings are unchanged historical assignments with per-finding review";
+      } else if (review.status === "failed" || status === "failed") {
         status = "failed";
-      } else if (review.status === "unknown" || (mandatory && (status !== "passed" || review.status !== "passed"))) {
+      } else if (
+        review.status === "unknown" ||
+        (mandatory && (status !== "passed" || review.status !== "passed"))
+      ) {
         status = "unknown";
       }
       findings = [...new Set([...findings, ...(review.findings ?? [])])];

@@ -714,7 +714,10 @@ def cmd_create(args: argparse.Namespace) -> int:
         "parent": None,
         "relatedFiles": [],
         "notes": "",
-        "meta": meta,
+        # New tasks opt into the structured acceptance contract. Existing
+        # task.json files remain legacy-compatible because this marker is only
+        # written at creation time.
+        "meta": {"acceptance_version": 2, **(meta or {})},
     }
 
     # A directory without task.json is not a task: `list` hides it and every

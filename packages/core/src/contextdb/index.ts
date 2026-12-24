@@ -12,6 +12,8 @@ export type {
   EvidenceRepository,
   EvidenceStatus,
   EvidenceTest,
+  EvidenceCheckKind,
+  TestQualification,
   EvidenceWarning,
   EvidenceVerification,
   EvidenceContextDbVerification,
@@ -34,7 +36,13 @@ export type {
 export type { JsonPrimitive, JsonValue } from "./json.js";
 export type { KnowledgeCacheEnvelope } from "./cache.js";
 export type { EvidenceInput } from "./evidence.js";
-export type { EvaluationInput, EvaluationResultInput } from "./evaluation.js";
+export type {
+  EvaluationDiagnostic,
+  EvaluationInput,
+  EvaluationResultInput,
+  SensitiveFinding,
+  SensitiveFindingClassification,
+} from "./evaluation.js";
 
 export type {
   KnowledgeSearchHit,

@@ -564,9 +564,14 @@ For tasks with a ContextDB binding, follow the `bscf-check` skill even on a shor
 Run `bscf context sync --ensure --task <task-dir> --json` first. Stop on failure.
 Read the pinned policies from the current `entries[].file` paths in
 `bscf context check --task <task-dir> --json`. Match their digests to the latest `contextdb.sync` receipt.
-Use the current `bscf check --json` binding and `{"binding": ..., "results": {...}}`. Submit a judgment for
-every rule via `bscf evaluate --ai-result`, including built-in scans. Trace request
-fields through shared logging code. Report failures before recording review and verification.
+Use the current `bscf check --json` binding and write an external result file in the
+form `{"binding": <current binding>, "results": {"<rule-id>": {"status": "passed|failed|unknown", "reason": "<actual review>"}}}`.
+The template must not pre-fill `passed`. Submit a judgment for every AI or built-in
+rule, including a reason and any finding IDs from the check output, then run
+`bscf evaluate --ai-result <file> --json`. Missing files, unreadable files, invalid
+JSON, stale bindings, missing rules and missing reasons are separate recovery cases.
+If the check is still current, adding the result file does not rerun project checks.
+When code, policy or check inputs change, run `bscf check` again before evaluating.
 
 [Claude Code, Cursor, OpenCode, codex-sub-agent, Kiro, Gemini, Qoder, CodeBuddy, Copilot, Droid, Pi, Oh My Pi, ZCode, Snow, Reasonix, Trae, Grok, Kimi Code]
 
@@ -635,9 +640,17 @@ The mandatory delivery chain is:
 
 ```bash
 bscf check --task "<task-path>"
-bscf evaluate --task "<task-path>"
+bscf evaluate --task "<task-path>" --ai-result "<review-result-file>" --json
 bscf verify --task "<task-path>" --acceptance "<task-path>/acceptance.json" --json
 ```
+
+Tasks created by the current task factory carry `meta.acceptance_version=2`.
+Their acceptance items must include `expected`, `actual`, `evidence`, `conclusion`,
+and `source`. Automated items also include the current `run` and `checks` entries
+that point to successful qualified tests or trusted test plugins in this check
+evidence. Manual items include the observed operation and result. A conflict or
+unverified conclusion blocks verification. Tasks without the marker keep the
+legacy format and receive a reminder to add behavior evidence.
 
 The Python report verifier only checks report files:
 

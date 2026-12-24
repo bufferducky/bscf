@@ -11,6 +11,8 @@ import {
   type EvidenceRepository,
   type EvidenceTest,
   type EvidenceWarning,
+  type EvidenceCheckKind,
+  type TestQualification,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
 import { policyBinding, requireBoundPolicy } from "../utils/context-policy.js";
@@ -56,6 +58,8 @@ interface CheckPluginSpec {
   args?: string[];
   version?: string;
   digest?: string;
+  kind?: EvidenceCheckKind;
+  testQualification?: TestQualification;
 }
 
 export function registerCheckCommand(program: Command): void {
@@ -109,6 +113,12 @@ export interface CheckResult {
   plugins: EvidencePlugin[];
   input_digest: string;
   repositories: EvidenceRepository[];
+  repository_summary?: {
+    id: string;
+    path: string;
+    commands: string[];
+    executed: number;
+  }[];
   baseline_warnings?: string[];
 }
 
@@ -158,20 +168,41 @@ export async function runCheck(
   const baselineWarnings = checkedRepositories
     .filter((repo) => !repo.baseline_confirmed)
     .map(baselineWarning);
+  const run = `check-${randomUUID()}`;
   const tests: EvidenceTest[] = [];
+  const crossChecks = loadConfiguredCrossChecks(root);
+  const repositoryIds = new Set(repositories.map((repo) => repo.id));
+  validateCrossCheckScope(crossChecks, repositoryIds);
+  const repositorySummary = checkedRepositories.map((repository) => ({
+    id: repository.id,
+    path: repository.path,
+    commands: [] as string[],
+    executed: 0,
+  }));
   if (!options.json) {
     console.log(
       `Checking repositories: ${checkedRepositories.map((repo) => repo.path).join(", ")}`,
     );
     for (const warning of baselineWarnings) console.log(warning);
   }
-  for (const plan of commandPlan)
-    for (const argv of plan.commands)
-      tests.push(await executeCheck(plan.cwd, argv, timeout, plan.id));
+  for (const plan of commandPlan) {
+    const summary = repositorySummary.find((item) => item.id === plan.id);
+    for (const [index, argv] of plan.commands.entries()) {
+      summary?.commands.push(argv.join(" "));
+      if (summary) summary.executed += 1;
+      tests.push(
+        await executeCheck(
+          plan.cwd,
+          argv,
+          timeout,
+          plan.id,
+          `${run}:${plan.id}:${index}`,
+        ),
+      );
+    }
+  }
   const crossResults = new Map<string, EvidenceTest>();
-  const repositoryIds = new Set(repositories.map((repo) => repo.id));
-  for (const cross of loadConfiguredCrossChecks(root)) {
-    if (cross.repositories.some((id) => !repositoryIds.has(id))) continue;
+  for (const cross of crossChecks) {
     const blockedDependency = cross.dependsOn.find(
       (id) => crossResults.get(id)?.status !== "passed",
     );
@@ -222,7 +253,6 @@ export async function runCheck(
   const receipts = loadKnowledgeReceiptsFile(paths.receipts);
   const state = loadContextState(paths.contextState);
   const pins = loadPins(paths.pins);
-  const run = `check-${randomUUID()}`;
   const evidence = {
     schema_version: 1,
     task_id: taskId,
@@ -246,6 +276,7 @@ export async function runCheck(
     warnings,
     evaluation_status: null,
     evaluations: [],
+    evaluation_diagnostics: [],
     verification: null,
   };
   const binding = contextBinding
@@ -265,7 +296,22 @@ export async function runCheck(
     plugins: pluginResults,
     input_digest: inputDigest,
     repositories: checkedRepositories,
+    repository_summary: repositorySummary,
   };
+}
+
+function validateCrossCheckScope(
+  checks: { id: string; repositories: string[] }[],
+  selected: Set<string>,
+): void {
+  for (const check of checks) {
+    const unknown = check.repositories.filter((id) => !selected.has(id));
+    if (unknown.length) {
+      throw new Error(
+        `Cross-check ${check.id} references repositories outside the selected scope: ${unknown.join(", ")}. Selected: ${[...selected].join(", ")}`,
+      );
+    }
+  }
 }
 
 async function executeCheck(
@@ -273,18 +319,27 @@ async function executeCheck(
   argv: string[],
   timeout: number,
   scope = "workspace",
+  id = `${scope}:${argv[0] ?? "check"}`,
 ): Promise<EvidenceTest> {
   const started = Date.now();
   const [executable, ...args] = argv;
   if (!executable) throw new Error("Check command argv must not be empty");
+  const classification = classifyCheckCommand(argv);
   try {
-    await execFileAsync(executable, args, {
+    const result = await execFileAsync(executable, args, {
       cwd: root,
       timeout,
       maxBuffer: 2 * 1024 * 1024,
       encoding: "utf8",
     });
+    const qualified = refineTestQualification(
+      classification,
+      `${result.stdout}\n${result.stderr}`,
+    );
     return {
+      id,
+      repository: scope,
+      ...qualified,
       name: `${scope}:${executable}`,
       command: argv.join(" "),
       status: "passed",
@@ -292,12 +347,85 @@ async function executeCheck(
     };
   } catch {
     return {
+      id,
+      repository: scope,
+      ...classification,
       name: `${scope}:${executable}`,
       command: argv.join(" "),
       status: "blocked",
       duration_ms: Date.now() - started,
     };
   }
+}
+
+function refineTestQualification(
+  classification: ReturnType<typeof classifyCheckCommand>,
+  stdout: string,
+): ReturnType<typeof classifyCheckCommand> {
+  if (classification.kind !== "test") return classification;
+  if (classification.test_qualification !== "qualified") return classification;
+  const counts = [
+    ...stdout.matchAll(/(?:\b|^)(\d+)\s+(?:tests?|specs?|passing|passed)\b/giu),
+    ...stdout.matchAll(/\b(?:tests?|specs?)\s+(\d+)\s+(?:passed|passing)\b/giu),
+    ...stdout.matchAll(/\btests?\s+run:\s*(\d+)\b/giu),
+  ]
+    .map((match) => Number(match[1]))
+    .filter((count) => Number.isFinite(count));
+  if (!counts.length)
+    return { ...classification, test_qualification: "unknown" };
+  const count = Math.max(...counts);
+  return {
+    ...classification,
+    test_count: Number.isFinite(count) ? count : null,
+    test_qualification: count > 0 ? "qualified" : "not_test",
+  };
+}
+
+function classifyCheckCommand(argv: string[]): {
+  kind: EvidenceCheckKind;
+  test_qualification: TestQualification;
+  test_count: number | null;
+} {
+  const scriptIndex = argv.findIndex(
+    (part) => part === "-e" || part === "--eval" || part === "-c",
+  );
+  const command = argv
+    .slice(0, scriptIndex === -1 ? argv.length : scriptIndex)
+    .join(" ")
+    .toLowerCase();
+  const skipped =
+    /(?:--skip-tests?|--no-test|-dskiptests(?:=true)?|skip[_-]?tests?)/u.test(
+      command,
+    );
+  if (
+    /(?:^|\s)(?:test|tests|vitest|jest|pytest|mvn\s+(?:test|verify)|pnpm\s+test|npm\s+test|yarn\s+test)(?:\s|$)/u.test(
+      command,
+    )
+  ) {
+    return {
+      kind: "test",
+      test_qualification: skipped ? "not_test" : "qualified",
+      test_count: null,
+    };
+  }
+  if (/(?:^|\s)(?:lint|eslint|ruff|checkstyle)(?:\s|$)/u.test(command)) {
+    return { kind: "lint", test_qualification: "not_test", test_count: null };
+  }
+  if (/(?:typecheck|tsc(?:\s|$))/u.test(command)) {
+    return {
+      kind: "typecheck",
+      test_qualification: "not_test",
+      test_count: null,
+    };
+  }
+  if (/(?:build|compile|package|mvn\s+(?:package|install))/u.test(command)) {
+    return {
+      kind: "compile",
+      test_qualification: "not_test",
+      test_count: null,
+    };
+  }
+  return { kind: "other", test_qualification: "unknown", test_count: null };
 }
 
 async function executePlugin(
@@ -324,6 +452,10 @@ async function executePlugin(
           digest,
           status: "blocked",
           findings: output.findings,
+          ...(plugin.kind && { kind: plugin.kind }),
+          ...(plugin.testQualification && {
+            test_qualification: plugin.testQualification,
+          }),
         },
         warnings: [],
       };
@@ -336,6 +468,10 @@ async function executePlugin(
           digest,
           status: "passed",
           findings: output.findings,
+          ...(plugin.kind && { kind: plugin.kind }),
+          ...(plugin.testQualification && {
+            test_qualification: plugin.testQualification,
+          }),
         },
         warnings: [
           {
@@ -353,6 +489,10 @@ async function executePlugin(
         digest,
         status: "passed",
         findings: output?.findings ?? [],
+        ...(plugin.kind && { kind: plugin.kind }),
+        ...(plugin.testQualification && {
+          test_qualification: plugin.testQualification,
+        }),
       },
       warnings: [],
     };
@@ -443,6 +583,20 @@ function parsePlugins(values: string[]): CheckPluginSpec[] {
       args: plugin.args as string[] | undefined,
       version: typeof plugin.version === "string" ? plugin.version : undefined,
       digest: typeof plugin.digest === "string" ? plugin.digest : undefined,
+      kind:
+        plugin.kind === "test" ||
+        plugin.kind === "compile" ||
+        plugin.kind === "lint" ||
+        plugin.kind === "typecheck" ||
+        plugin.kind === "other"
+          ? plugin.kind
+          : undefined,
+      testQualification:
+        plugin.test_qualification === "qualified" ||
+        plugin.test_qualification === "not_test" ||
+        plugin.test_qualification === "unknown"
+          ? plugin.test_qualification
+          : undefined,
     };
   });
 }
@@ -683,6 +837,10 @@ function printCheckResult(result: CheckResult, json?: boolean): void {
   console.log(`Check ${result.status}: ${result.task} (${result.run})`);
   for (const test of result.tests)
     console.log(`  ${test.status} ${test.name} ${test.command}`);
+  for (const repository of result.repository_summary ?? [])
+    console.log(
+      `  repository ${repository.id} (${repository.path}): ${repository.executed} command(s) executed`,
+    );
   for (const plugin of result.plugins)
     console.log(`  ${plugin.status} plugin:${plugin.id}`);
 }

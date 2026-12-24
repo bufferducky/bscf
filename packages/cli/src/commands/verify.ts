@@ -6,6 +6,7 @@ import {
   evidenceStatusForChecks,
   writeJsonAtomic,
   type EvidenceContextDbVerification,
+  type EvidencePlugin,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
 import {
@@ -80,7 +81,7 @@ export function registerVerifyCommand(program: Command): void {
     .option("--task <dir>", "Task directory, relative to the project root")
     .option(
       "--acceptance <file>",
-      "JSON acceptance mapping with items [{id,status,evidence}]",
+      "JSON acceptance mapping. Version 2 items include expected, actual, evidence, conclusion, source, and current check references",
     )
     .option(
       "--manifest <file>",
@@ -152,7 +153,15 @@ export async function runVerify(
     if (warning.status === "acknowledged" && !warning.reason)
       errors.push(`WARN has no acknowledgement reason: ${warning.id}`);
   }
-  errors.push(...validateAcceptance(root, taskDir, options.acceptance));
+  errors.push(
+    ...validateAcceptance(
+      root,
+      taskDir,
+      options.acceptance,
+      warnings,
+      evidence,
+    ),
+  );
   const status = errors.length === 0 ? "passed" : "blocked";
   writeJsonAtomic(paths.evidence, {
     ...evidence,
@@ -470,6 +479,8 @@ function validateAcceptance(
   root: string,
   taskDir: string,
   file: string | undefined,
+  warnings: string[],
+  evidence: ReturnType<typeof loadEvidenceFile>,
 ): string[] {
   if (!file) return ["acceptance mapping is required"];
   const full = path.resolve(root, file);
@@ -491,6 +502,18 @@ function validateAcceptance(
     return ["acceptance mapping must be an array or an object with items"];
   const errors: string[] = [];
   const expected = acceptanceBaseline(root, taskDir, errors);
+  const taskMetadata = readTaskJson(taskDir);
+  let acceptanceVersion: number | null = null;
+  try {
+    acceptanceVersion = acceptanceVersionOf(taskMetadata);
+  } catch (error) {
+    errors.push(error instanceof Error ? error.message : String(error));
+  }
+  if (acceptanceVersion === null) {
+    warnings.push(
+      "legacy acceptance format is accepted for this task; add meta.acceptance_version=2 and per-item behavior evidence when the task is upgraded",
+    );
+  }
   const seen = new Set<string>();
   items.forEach((item, index) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) {
@@ -501,6 +524,14 @@ function validateAcceptance(
       id?: unknown;
       status?: unknown;
       evidence?: unknown;
+      expected?: unknown;
+      actual?: unknown;
+      conclusion?: unknown;
+      source?: unknown;
+      run?: unknown;
+      checks?: unknown;
+      procedure?: unknown;
+      observed?: unknown;
     };
     if (typeof value.id !== "string" || !value.id.trim()) {
       errors.push("acceptance item " + index + " has no id");
@@ -523,9 +554,147 @@ function validateAcceptance(
       errors.push(
         `acceptance item ${String(value.id ?? index)} has no evidence`,
       );
+    if (acceptanceVersion === 2) {
+      validateV2AcceptanceItem(root, value, index, evidence, errors);
+    }
   });
   for (const id of expected)
     if (!seen.has(id)) errors.push("missing acceptance ID: " + id);
   if (items.length === 0) errors.push("acceptance mapping has no items");
   return errors;
+}
+
+function acceptanceVersionOf(task: Record<string, unknown>): number | null {
+  const meta = task.meta;
+  if (!meta || typeof meta !== "object" || Array.isArray(meta)) return null;
+  const version = (meta as Record<string, unknown>).acceptance_version;
+  if (version === undefined) return null;
+  if (version !== 2) throw new Error("task.meta.acceptance_version must be 2");
+  return 2;
+}
+
+function validateV2AcceptanceItem(
+  root: string,
+  value: {
+    id?: unknown;
+    expected?: unknown;
+    actual?: unknown;
+    evidence?: unknown;
+    conclusion?: unknown;
+    source?: unknown;
+    run?: unknown;
+    checks?: unknown;
+    procedure?: unknown;
+    observed?: unknown;
+  },
+  index: number,
+  evidence: ReturnType<typeof loadEvidenceFile>,
+  errors: string[],
+): void {
+  const label = `acceptance item ${String(value.id ?? index)}`;
+  for (const field of ["expected", "actual", "evidence"] as const) {
+    if (typeof value[field] !== "string" || !value[field].trim())
+      errors.push(`${label} has no ${field} behavior evidence`);
+  }
+  if (
+    value.conclusion !== "passed" &&
+    value.conclusion !== "conflict" &&
+    value.conclusion !== "unverified"
+  ) {
+    errors.push(`${label} has an invalid conclusion`);
+    return;
+  }
+  if (value.conclusion !== "passed") {
+    errors.push(`${label} conclusion is ${value.conclusion}`);
+  }
+  if (
+    value.source !== "automated" &&
+    value.source !== "manual" &&
+    value.source !== "mixed"
+  ) {
+    errors.push(`${label} has an invalid evidence source`);
+    return;
+  }
+  const automated = value.source === "automated" || value.source === "mixed";
+  const manual = value.source === "manual" || value.source === "mixed";
+  if (manual) {
+    if (typeof value.procedure !== "string" || !value.procedure.trim())
+      errors.push(`${label} manual evidence has no procedure`);
+    if (typeof value.observed !== "string" || !value.observed.trim())
+      errors.push(`${label} manual evidence has no observed result`);
+  }
+  if (!automated) return;
+  if (value.run !== evidence.current_run)
+    errors.push(`${label} automated evidence must reference current check run`);
+  if (!Array.isArray(value.checks) || value.checks.length === 0) {
+    errors.push(`${label} automated evidence has no check references`);
+    return;
+  }
+  for (const [checkIndex, item] of value.checks.entries()) {
+    if (!item || typeof item !== "object" || Array.isArray(item)) {
+      errors.push(`${label} check reference ${checkIndex} is invalid`);
+      continue;
+    }
+    const check = item as { repo?: unknown; id?: unknown };
+    if (typeof check.repo !== "string" || typeof check.id !== "string") {
+      errors.push(`${label} check reference ${checkIndex} needs repo and id`);
+      continue;
+    }
+    const test = evidence.tests.find(
+      (candidate) =>
+        candidate.id === check.id && candidate.repository === check.repo,
+    );
+    const plugin = evidence.plugins.find(
+      (candidate) => candidate.id === check.id,
+    );
+    if (test) {
+      if (
+        test.status !== "passed" ||
+        test.kind !== "test" ||
+        test.test_qualification !== "qualified"
+      )
+        errors.push(
+          `${label} check ${check.id} is not a successful qualified test`,
+        );
+      continue;
+    }
+    if (plugin) {
+      if (
+        plugin.status !== "passed" ||
+        plugin.kind !== "test" ||
+        plugin.test_qualification !== "qualified" ||
+        !isTrustedTestPlugin(root, plugin)
+      )
+        errors.push(
+          `${label} plugin ${check.id} is not a trusted qualified test`,
+        );
+      continue;
+    }
+    errors.push(`${label} references a check outside the current evidence`);
+  }
+}
+
+function isTrustedTestPlugin(root: string, plugin: EvidencePlugin): boolean {
+  const file = path.join(root, ".bscf", "evaluation-plugins.json");
+  if (!fs.existsSync(file)) return false;
+  try {
+    const value = JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
+    const entries = Array.isArray(value)
+      ? value
+      : value && typeof value === "object" && !Array.isArray(value)
+        ? (value as { plugins?: unknown }).plugins
+        : null;
+    if (!Array.isArray(entries)) return false;
+    return entries.some((entry) => {
+      if (!entry || typeof entry !== "object" || Array.isArray(entry))
+        return false;
+      const candidate = entry as { id?: unknown; digest?: unknown };
+      return (
+        candidate.id === plugin.id &&
+        (candidate.digest === undefined || candidate.digest === plugin.digest)
+      );
+    });
+  } catch {
+    return false;
+  }
 }

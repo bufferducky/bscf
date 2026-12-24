@@ -40,4 +40,29 @@ describe("built-in evaluation scanners", () => {
     expect(result.status).toBe("failed");
     expect(result.findings).toEqual([expect.stringContaining(".env")]);
   });
+
+  it("attributes an unchanged sensitive assignment to the baseline without exposing its value", () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-scanner-history-"));
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync("git", ["config", "user.email", "test@example.com"], { cwd: root });
+    execFileSync("git", ["config", "user.name", "BSCF tests"], { cwd: root });
+    fs.writeFileSync(path.join(root, "Service.java"), "String token = \"same-value\";\n");
+    execFileSync("git", ["add", "."], { cwd: root });
+    execFileSync("git", ["commit", "-qm", "fixture"], { cwd: root });
+    const base = execFileSync("git", ["rev-parse", "HEAD"], { cwd: root, encoding: "utf8" }).trim();
+    fs.writeFileSync(path.join(root, "Service.java"), "// inserted line\nString token = \"same-value\";\n");
+
+    const result = runBuiltinEvaluation([{ root, base }], "backend-logging-secrets");
+
+    expect(result.status).toBe("failed");
+    expect(result.sensitive_findings).toEqual([
+      expect.objectContaining({
+        classification: "historical",
+        baseline_line: 1,
+        current_line: 2,
+        exposure_expanded: false,
+      }),
+    ]);
+    expect(JSON.stringify(result)).not.toContain("same-value");
+  });
 });

@@ -12,6 +12,7 @@ import {
   type EvaluationResultInput,
   type ContextState,
   type PolicyBundle,
+  type EvaluationDiagnostic,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
 import {
@@ -47,6 +48,7 @@ export interface EvaluateCommandOptions {
 
 export interface EvaluateResult extends EvaluationSummary {
   task: string;
+  diagnostics: EvaluationDiagnostic[];
 }
 
 export function registerEvaluateCommand(program: Command): void {
@@ -62,7 +64,7 @@ export function registerEvaluateCommand(program: Command): void {
     )
     .option(
       "--ai-result <file>",
-      "Bound policies require {binding, results} from the current check --json. Other tasks use a rule map.",
+      "Bound policies require {binding, results} from the current check --json. Other tasks use a rule map. Missing or incomplete rules remain blocked with recovery diagnostics.",
     )
     .option(
       "--plugin-registry <file>",
@@ -103,7 +105,7 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
   // property for direct callers and previously published integrations.
   const aiResultPath = options.ai_result ?? options.aiResult;
   const pluginRegistryPath = options.plugin_registry ?? options.pluginRegistry;
-  const aiResults = aiResultPath
+  const aiEvaluation = aiResultPath
     ? loadEvaluationResults(
         root,
         aiResultPath,
@@ -111,7 +113,8 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
           ? policyBinding(evidence, state?.policy.binding)
           : undefined,
       )
-    : undefined;
+    : { results: undefined, diagnostics: [] as EvaluationDiagnostic[] };
+  const aiResults = aiEvaluation.results;
   const checked = evidence.repositories;
   if (!checked?.length)
     throw new Error("Evidence has no repository scope. Run bscf check again.");
@@ -155,17 +158,41 @@ export function runEvaluate(options: EvaluateCommandOptions): EvaluateResult {
     builtin_results: builtinResults,
     trusted_plugin_ids: trustedPlugins.ids,
     trusted_plugin_digests: trustedPlugins.digests,
+    strict_sensitive_history: isStrictSensitiveHistory(
+      readTaskMetadata(taskDir),
+    ),
   });
+  const diagnostics: EvaluationDiagnostic[] = [
+    ...aiEvaluation.diagnostics,
+    ...(summary.diagnostics ?? []).map((diagnostic) => ({
+      ...diagnostic,
+      code: diagnostic.code as EvaluationDiagnostic["code"],
+    })),
+  ];
+  if (aiResultPath && aiResults) {
+    for (const rule of policy.rules) {
+      if (resolveVerifier(rule) !== "ai") continue;
+      if (aiResults[rule.id]) continue;
+      diagnostics.push({
+        code: "missing_rule",
+        rule_id: rule.id,
+        message: `AI result is missing policy rule ${rule.id}`,
+        blocking: rule.enforcement === "required",
+      });
+    }
+  }
   const paths = evidencePaths(taskDir);
   writeJsonAtomic(paths.evidence, {
     ...evidence,
     verification: null,
     evaluation_status: summary.status,
     evaluations: summary.records,
+    evaluation_diagnostics: diagnostics,
   });
   return {
     task: path.relative(root, taskDir).split(path.sep).join("/"),
     ...summary,
+    diagnostics,
   };
 }
 
@@ -173,21 +200,45 @@ function loadEvaluationResults(
   root: string,
   resultPath: string,
   binding?: ReturnType<typeof policyBinding>,
-): Record<string, EvaluationResultInput> {
+): {
+  results: Record<string, EvaluationResultInput>;
+  diagnostics: EvaluationDiagnostic[];
+} {
   const file = path.isAbsolute(resultPath)
     ? resultPath
     : path.resolve(root, resultPath);
-  const value = JSON.parse(fs.readFileSync(file, "utf8")) as unknown;
+  if (!fs.existsSync(file)) {
+    throw new Error(
+      `AI result file not found: ${file}. Create it from the current check --json binding.`,
+    );
+  }
+  let content: string;
+  try {
+    content = fs.readFileSync(file, "utf8");
+  } catch (error) {
+    throw new Error(
+      `AI result file cannot be read: ${file} (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
+  let value: unknown;
+  try {
+    value = JSON.parse(content) as unknown;
+  } catch (error) {
+    throw new Error(
+      `AI result file is not valid JSON: ${file} (${error instanceof Error ? error.message : String(error)})`,
+    );
+  }
   const object = asObject(value, "AI evaluation result");
   if (
     binding &&
     (!object.binding || digestJson(object.binding) !== digestJson(binding))
   )
     throw new Error(
-      "AI binding does not match the current check and policy. Review the current diff again.",
+      "AI binding does not match the current check and policy. Review the current diff again and use the latest check --json binding.",
     );
   const results = binding ? asObject(object.results, "AI results") : object;
-  return Object.fromEntries(
+  const diagnostics: EvaluationDiagnostic[] = [];
+  const parsed = Object.fromEntries(
     Object.entries(results).map(([ruleId, result]) => {
       const parsed = parseEvaluationResult(
         result,
@@ -198,10 +249,38 @@ function loadEvaluationResults(
         parsed.status === "passed" &&
         !parsed.reason?.trim() &&
         !parsed.findings?.some((text) => text.trim())
-      )
-        throw new Error("Missing AI review evidence for " + ruleId);
+      ) {
+        diagnostics.push({
+          code: "missing_reason",
+          rule_id: ruleId,
+          message: `AI review result for ${ruleId} is passed but has no reason or finding`,
+          blocking: true,
+        });
+        parsed.status = "unknown";
+      }
       return [ruleId, parsed];
     }),
+  );
+  return { results: parsed, diagnostics };
+}
+
+function readTaskMetadata(taskDir: string): Record<string, unknown> {
+  try {
+    return JSON.parse(
+      fs.readFileSync(path.join(taskDir, "task.json"), "utf8"),
+    ) as Record<string, unknown>;
+  } catch {
+    return {};
+  }
+}
+
+function isStrictSensitiveHistory(metadata: Record<string, unknown>): boolean {
+  const meta = metadata.meta;
+  return Boolean(
+    meta &&
+    typeof meta === "object" &&
+    !Array.isArray(meta) &&
+    (meta as Record<string, unknown>).strict_sensitive_history === true,
   );
 }
 
@@ -271,6 +350,14 @@ function parseEvaluationResult(
           )
         : null;
   if (!findings) throw new Error(`${label}.findings must be an array`);
+  const sensitiveFindings = parseSensitiveFindings(
+    value.sensitive_findings,
+    label,
+  );
+  const sensitiveReviews = parseSensitiveReviews(
+    value.sensitive_reviews,
+    label,
+  );
   return {
     status: value.status,
     findings,
@@ -278,7 +365,67 @@ function parseEvaluationResult(
       value.reason === null || value.reason === undefined
         ? null
         : String(value.reason),
+    ...(sensitiveFindings && { sensitive_findings: sensitiveFindings }),
+    ...(sensitiveReviews && { sensitive_reviews: sensitiveReviews }),
   };
+}
+
+function parseSensitiveFindings(
+  input: unknown,
+  label: string,
+): NonNullable<EvaluationResultInput["sensitive_findings"]> | undefined {
+  if (input === undefined) return undefined;
+  if (!Array.isArray(input))
+    throw new Error(`${label}.sensitive_findings must be an array`);
+  return input.map((item, index) => {
+    const value = asObject(item, `${label}.sensitive_findings[${index}]`);
+    if (
+      typeof value.id !== "string" ||
+      typeof value.path !== "string" ||
+      typeof value.current_line !== "number" ||
+      (value.baseline_line !== null &&
+        typeof value.baseline_line !== "number") ||
+      (value.classification !== "historical" &&
+        value.classification !== "new" &&
+        value.classification !== "unknown") ||
+      typeof value.exposure_expanded !== "boolean"
+    ) {
+      throw new Error(`${label}.sensitive_findings[${index}] is invalid`);
+    }
+    return {
+      id: value.id,
+      path: value.path,
+      current_line: value.current_line,
+      baseline_line: value.baseline_line,
+      classification: value.classification,
+      exposure_expanded: value.exposure_expanded,
+    };
+  });
+}
+
+function parseSensitiveReviews(
+  input: unknown,
+  label: string,
+): NonNullable<EvaluationResultInput["sensitive_reviews"]> | undefined {
+  if (input === undefined) return undefined;
+  if (!Array.isArray(input))
+    throw new Error(`${label}.sensitive_reviews must be an array`);
+  return input.map((item, index) => {
+    const value = asObject(item, `${label}.sensitive_reviews[${index}]`);
+    if (
+      typeof value.finding_id !== "string" ||
+      typeof value.exposure_expanded !== "boolean" ||
+      typeof value.reason !== "string" ||
+      !value.reason.trim()
+    ) {
+      throw new Error(`${label}.sensitive_reviews[${index}] is invalid`);
+    }
+    return {
+      finding_id: value.finding_id,
+      exposure_expanded: value.exposure_expanded,
+      reason: value.reason,
+    };
+  });
 }
 
 function asObject(input: unknown, label: string): Record<string, unknown> {

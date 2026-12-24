@@ -65,10 +65,13 @@ bscf check --task <task-dir> --json --command '["pnpm","lint"]' \
 ```
 
 For ContextDB-bound tasks, use the exact `binding` returned by this `check --json`.
-Write `{"binding": <binding>, "results": {"<rule-id>": {"status": "passed", "reason": "<review evidence>"}}}`
-with actual judgments for every policy rule. Always include `backend-logging-secrets`
-when required, even after a clean scan. Missing or skipped judgments block delivery.
-Never relabel an old result with a new binding.
+Write `{"binding": <binding>, "results": {"<rule-id>": {"status": "passed|failed|unknown", "reason": "<review evidence>"}}}`
+with actual judgments for every AI or built-in policy rule. Never pre-fill `passed`.
+Always include `backend-logging-secrets` when required, even after a clean scan.
+Missing files, unreadable files, malformed JSON, wrong bindings, missing rules and
+missing reasons have different recovery paths. Missing AI input can be supplied
+later while the same check remains current. Never relabel an old result with a new
+binding or reuse it after code, policy or check-input changes.
 
 For ContextDB-bound tasks, run `bscf evaluate --task <task-dir> --ai-result <file> --json` with that file
 outside the repositories. Report all blocking rules. After fixes, rerun checks
