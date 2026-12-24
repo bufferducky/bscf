@@ -79,6 +79,23 @@ describe("codex shared skills (from common source)", () => {
       expect(skill.content).not.toContain(".cursor/");
     }
   });
+
+  it("renders the durable clarification protocol into the Codex brainstorm skill", () => {
+    const brainstorm = resolveAllAsSkills(AI_TOOLS.codex.templateContext).find(
+      (skill) => skill.name === "bscf-brainstorm",
+    );
+    expect(brainstorm).toBeDefined();
+    expect(brainstorm?.content).toContain("## Durable Clarification Questions");
+    expect(brainstorm?.content).toContain(
+      "Write the complete question in the chat first",
+    );
+    expect(brainstorm?.content).toContain(
+      "Leave the question dialog as the last action",
+    );
+    expect(brainstorm?.content).toContain(
+      "treat the next user message as the answer",
+    );
+  });
 });
 
 describe("codex getAllAgents", () => {

@@ -7642,6 +7642,42 @@ print(len(entries))
     }
   });
 
+  it("[#brainstorm-question-persistence] keeps clarification questions recoverable after a dialog closes", () => {
+    const templateRoot = path.join(
+      path.dirname(fileURLToPath(import.meta.url)),
+      "..",
+      "src",
+      "templates",
+    );
+    const brainstormFiles = [
+      "common/skills/brainstorm.md",
+      "copilot/prompts/brainstorm.prompt.md",
+    ];
+
+    for (const relativePath of brainstormFiles) {
+      const content = fs.readFileSync(
+        path.join(templateRoot, relativePath),
+        "utf-8",
+      );
+      expect(content, relativePath).toContain(
+        "## Durable Clarification Questions",
+      );
+      expect(content, relativePath).toContain(
+        "The chat message is the durable source of truth",
+      );
+      expect(content, relativePath).toContain(
+        "Write the complete question in the chat first",
+      );
+      expect(content, relativePath).toContain(
+        "Leave the question dialog as the last action",
+      );
+      expect(content, relativePath).toContain(
+        "treat the next user message as the answer",
+      );
+      expect(content, relativePath).toContain("回答 Q1 ...");
+    }
+  });
+
   it("[#320] brainstorm templates require lossless PRD convergence before start", () => {
     const templateRoot = path.join(
       path.dirname(fileURLToPath(import.meta.url)),

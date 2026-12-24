@@ -6,7 +6,19 @@ A request to build, implement, fix, refactor, or "go ahead" is not approval to l
 
 For every non-trivial task, the user must respond at least once after the initial request before implementation begins. If no clarification is needed, that response must approve the final planning summary described below.
 
-While any user-owned product, scope, UX, compatibility, risk, or acceptance decision remains unresolved, end the turn with exactly one highest-value question. Do not edit product code, dispatch implementation, or run `task.py start`.
+While any user-owned product, scope, UX, compatibility, risk, or acceptance decision remains unresolved, ask exactly one highest-value question and keep the clarification turn pending. The complete question must remain visible in the chat even when a structured question dialog is used. Do not edit product code, dispatch implementation, or run `task.py start`.
+
+## Durable Clarification Questions
+
+A structured question dialog is a convenience layer. The chat message is the durable source of truth for every clarification question.
+
+When asking a clarification question:
+
+1. Write the complete question in the chat first. Give it a stable label such as `Q1`, include every option, the recommendation, the trade-offs, and the format for a direct reply.
+2. If the host provides a structured question dialog, open it only after the chat copy is visible and use the same question and options.
+3. Leave the question dialog as the last action of the clarification turn. Do not send a placeholder, completion message, or summary that omits the question while waiting for the answer.
+4. If the dialog closes, is rejected, or is missed, treat the next user message as the answer. Accept both `回答 Q1 ...` and ordinary text replies, then continue from that question.
+5. Ask one question at a time and preserve the stable label in the PRD and later planning summary.
 
 ## Non-Negotiable Evidence Rule
 
@@ -48,7 +60,7 @@ Use a concise title from the user's request. Both the title and `--description` 
    - product intent still needed from the user
    - scope or risk decisions still needed from the user
    - likely out-of-scope items
-4. If a user-owned decision remains, ask the single highest-value question, include your recommendation and trade-off, then stop. Do not perform implementation work in the same turn.
+4. If a user-owned decision remains, ask the single highest-value question, include your recommendation and trade-off, leave the durable chat copy and any structured dialog open, then stop. Do not perform implementation work in the same turn.
 5. After each user answer, update `prd.md`, recompute the decision inventory, and repeat from step 2.
 6. When no user-owned decision remains, create or update `design.md` and `implement.md` for complex tasks.
 7. Run the requirement convergence gate, then the PRD convergence pass.
