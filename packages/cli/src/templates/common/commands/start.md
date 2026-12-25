@@ -41,7 +41,7 @@ From Step 1 you know the current task and status. Check the task directory:
   # Use 2.2 for review, 2.1 for implementation.
   {{PYTHON_CMD}} ./.bscf/scripts/get_context.py --mode phase --step 2.2 --platform {{CLI_FLAG}}
   ```
-- **No active task** → classify first. For simple conversation / small task, ask only whether this turn should create a BSCF task. For complex work, ask whether you may create a BSCF task and enter planning. If the user says no, skip BSCF for this session.
+- **No active task** → proceed directly with ordinary bounded requests. Create a BSCF task for an explicit request, or offer one non-blocking recommendation after a clearly large or high-risk scope is understood.
 
 ---
 

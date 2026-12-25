@@ -428,9 +428,9 @@ def _get_task_status(bscf_dir: Path, input_data: dict) -> str:
     if not active.task_path:
         return (
             "Status: NO ACTIVE TASK\n"
-            "Next-Action: Classify the current turn before creating any BSCF task. "
-            "Simple conversation / small task asks only whether this turn should create a BSCF task. "
-            "Complex task asks whether task creation and planning are allowed."
+            "Next-Action: Proceed directly with ordinary bounded requests. "
+            "Create a BSCF task for an explicit request, or offer one non-blocking recommendation "
+            "after a clearly large or high-risk scope is understood."
         )
 
     task_ref = active.task_path

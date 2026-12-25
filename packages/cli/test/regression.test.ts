@@ -2861,6 +2861,27 @@ describe("regression: current-task path normalization", () => {
     fs.writeFileSync(absPath, content, "utf-8");
   }
 
+  it("[workflow-state] no-task SessionStart guidance stays non-blocking", () => {
+    for (const [name, content] of [
+      ["shared", claudeSessionStart],
+      ["codex", codexSessionStart],
+      ["copilot", copilotSessionStart],
+    ] as const) {
+      expect(
+        content,
+        `${name} session-start template should exist`,
+      ).toBeTruthy();
+      expect(content).toContain(
+        "Proceed directly with ordinary bounded requests",
+      );
+      expect(content).toContain("non-blocking recommendation");
+      expect(content).not.toContain("ask for task-creation consent");
+      expect(content).not.toContain(
+        "asks only whether this turn should create",
+      );
+    }
+  });
+
   function writeLegacyCurrentTask(taskRef: string): void {
     writeProjectFile(path.join(".bscf", ".current-task"), `${taskRef}\n`);
   }

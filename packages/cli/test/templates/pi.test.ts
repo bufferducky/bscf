@@ -182,7 +182,7 @@ function createMinimalBscfRoot(): string {
     join(root, ".bscf", "workflow.md"),
     [
       "[workflow-state:no_task]",
-      "No active task. First classify the current turn and ask for task-creation consent before creating any BSCF task.",
+      "No active task. Proceed directly with ordinary bounded requests without asking about BSCF.",
       "[/workflow-state:no_task]",
       "",
     ].join("\n"),

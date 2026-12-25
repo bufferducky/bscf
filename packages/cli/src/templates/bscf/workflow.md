@@ -163,15 +163,16 @@ python3 ./.bscf/scripts/get_context.py --mode phase --step <X.Y>  # detailed gui
 ## Phase Index
 
 ```
-Phase 1: Plan    → classify, get task-creation consent, then write planning artifacts
+Phase 1: Plan    → create a task when needed, then write planning artifacts
 Phase 2: Execute → implement only after task status is in_progress
 Phase 3: Finish  → verify, update spec, commit, and wrap up
 ```
 
 ### Request Triage
 
-- Simple conversation or small task: ask only whether this turn should create a BSCF task. If the user says no, skip BSCF for this session.
-- Complex task: ask whether you may create a BSCF task and enter planning. If the user says no, do not do broad inline implementation; explain, clarify scope, or suggest a smaller split.
+- Default to direct execution for conversation, investigation, documentation, small fixes, and other clearly bounded changes. Do not ask about BSCF for these requests.
+- Create a BSCF task when the user explicitly requests one. For a clearly large or high-risk change, offer one non-blocking recommendation after understanding the scope.
+- If the user does not opt into BSCF, continue the bounded work or explain the smallest safe split. Offer task creation again only when the scope expands.
 - User approval to create a task is not approval to start implementation. Planning still happens first.
 
 ### Dispatch Mode
@@ -199,9 +200,9 @@ Create new children with `task.py create "<title>" --slug <name> --parent <paren
 <!-- Per-turn breadcrumb: shown when there is no active task (before Phase 1) -->
 
 [workflow-state:no_task]
-No active task. First classify the current turn and ask for task-creation consent before creating any BSCF task.
-Simple conversation / small task: ask only whether this turn should create a BSCF task. If the user says no, skip BSCF for this session.
-Complex task: ask the user if you can create a BSCF task and enter the planning phase. If the user says no, explain, clarify scope, or suggest a smaller split.
+No active task. Proceed directly with ordinary bounded requests without asking about BSCF.
+Create a BSCF task when the user explicitly asks for one. For a clearly large or high-risk change, give one non-blocking recommendation after the scope is understood.
+If the user does not opt in, continue the bounded work or explain the smallest safe split. Offer task creation again only when the scope expands.
 [/workflow-state:no_task]
 
 <!-- Per-turn breadcrumb: shown when the active task record cannot be read. -->
@@ -344,7 +345,7 @@ python3 ./.bscf/scripts/get_context.py --mode phase --step <step>
 
 ## Phase 1: Plan
 
-Goal: classify the request, get task-creation consent when a task is needed, and produce the planning artifacts required before implementation.
+Goal: create a task when the request needs BSCF planning, then produce the planning artifacts required before implementation.
 
 #### 1.0 Create task `[required · once]`
 
@@ -721,7 +722,7 @@ This section is for developers who want to modify the BSCF workflow itself. All 
 ### Changing what a step means
 
 Edit the corresponding step's walkthrough body in the Phase 1 / 2 / 3 sections above. Critical invariants:
-- No active task must triage first and ask for task-creation consent before creating a BSCF task.
+- No active task defaults to direct execution for bounded work. Explicit requests and clearly large or high-risk changes may enter the task-creation flow after the scope is understood.
 - Planning must distinguish lightweight PRD-only tasks from complex tasks that require `prd.md`, `design.md`, and `implement.md` before start.
 - Every required execution path must keep the Phase 3.4 commit reminder reachable before `/bscf:finish-work`.
 

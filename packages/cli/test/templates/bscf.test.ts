@@ -167,6 +167,16 @@ describe("bscf template constants", () => {
     }
   });
 
+  it("defaults no_task to direct execution and keeps BSCF opt-in", () => {
+    const block = workflowStateBreadcrumb("no_task");
+
+    expect(block).toContain("Proceed directly with ordinary bounded requests");
+    expect(block).toContain("user explicitly asks for one");
+    expect(block).toContain("non-blocking recommendation");
+    expect(block).not.toContain("ask for task-creation consent");
+    expect(block).not.toContain("ask only whether this turn should create");
+  });
+
   it("reads optional report evidence and manual commit handoff directly from workflow.md", () => {
     const source = new URL(
       "../../src/templates/bscf/workflow.md",
