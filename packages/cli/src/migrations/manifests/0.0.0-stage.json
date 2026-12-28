@@ -1,0 +1,7 @@
+{
+  "version": "0.0.0-stage",
+  "description": "Registry placeholder published during npm staged review. It shipped no CLI or project templates.",
+  "breaking": false,
+  "recommendMigrate": false,
+  "migrations": []
+}

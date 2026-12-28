@@ -16,14 +16,23 @@ python3 --version
 bscf --version
 ```
 
-如果最后一行已输出你要使用的版本，可直接进入下一节。0.2.0 试用版有两种安装方式。
+如果最后一行已输出 `0.3.0`，可直接进入下一节。已有 BSCF 的项目，安装新版 CLI 后还要[更新项目接入](GUIDE.md#7-维护项目接入)。
+
+### 从公网 npm 安装
+
+等维护者确认 CLI 和 Core 的 0.3.0 都已发布，再执行以下命令。Registry 配置了 `@baisui:registry` 的机器也会为本次安装明确使用公网 npm。
+
+```sh
+npm install -g @baisui/bscf@0.3.0 --registry=https://registry.npmjs.org/ --@baisui:registry=https://registry.npmjs.org/
+bscf --version
+```
 
 ### 已收到本地安装包
 
 确认 CLI 与 Core 为同一版本。把下面两个路径替换成实际收到的文件。
 
 ```sh
-npm install -g /path/to/baisui-bscf-core-0.2.0.tgz /path/to/baisui-bscf-0.2.0.tgz
+npm install -g /path/to/baisui-bscf-core-0.3.0.tgz /path/to/baisui-bscf-0.3.0.tgz
 bscf --version
 ```
 
@@ -31,22 +40,20 @@ npm 从本地安装这两个包，并从已配置的 npm 仓库或缓存解析�
 
 ### 从源码构建安装包
 
-在 BSCF 源码目录构建并打包。以下文件名对应 0.2.0，其他版本以打包输出为准。
+使用两个包的版本号均为 `0.3.0` 的 BSCF 源码，进入仓库根目录执行。其他版本以打包输出为准。
 
 ```sh
-git clone https://github.com/bufferducky/bscf.git
-cd bscf
 pnpm install --frozen-lockfile
 pnpm build
 
 package_dir="$(mktemp -d)"
 pnpm --filter @baisui/bscf-core pack --pack-destination "$package_dir"
 pnpm --filter @baisui/bscf pack --pack-destination "$package_dir"
-npm install -g "$package_dir/baisui-bscf-core-0.2.0.tgz" "$package_dir/baisui-bscf-0.2.0.tgz"
+npm install -g "$package_dir/baisui-bscf-core-0.3.0.tgz" "$package_dir/baisui-bscf-0.3.0.tgz"
 bscf --version
 ```
 
-试用版应输出 `0.2.0`。如果短命令不可用，用 `command -v bscf` 和 `npm ls -g --depth=0` 核对安装位置。BSCF 的检查、策略评估和最终门禁统一使用 `bscf check`、`bscf evaluate` 和 `bscf verify`。
+本版应输出 `0.3.0`。如果命令不可用或显示旧版本，用 `command -v bscf` 和 `npm ls -g --depth=0` 核对安装位置。BSCF 的检查、策略评估和最终门禁统一使用 `bscf check`、`bscf evaluate` 和 `bscf verify`。
 
 ## 2. 准备目标 Git 仓库
 

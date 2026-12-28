@@ -1,0 +1,8 @@
+{
+  "version": "0.3.0",
+  "description": "BSCF release with direct execution by default and improved verification evidence.",
+  "breaking": false,
+  "recommendMigrate": false,
+  "changelog": "Defaults routine work to direct execution, improves Codex clarification prompts, and strengthens ContextDB and multi-repository verification.",
+  "migrations": []
+}

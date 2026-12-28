@@ -159,16 +159,13 @@ describe("update() integration", () => {
       path.dirname(fileURLToPath(import.meta.url)),
       "../../src/migrations/manifests",
     );
-    const manifestPaths = new Set([
-      path.join(manifestsDir, "0.1.0.json"),
-      path.join(manifestsDir, "0.2.0.json"),
-    ]);
+    const releaseManifestPath = path.join(manifestsDir, `${VERSION}.json`);
     clearManifestCache();
     vi.spyOn(fs, "readFileSync").mockImplementation(((
       file: unknown,
       ...args: unknown[]
     ) => {
-      if (!manifestPaths.has(String(file)))
+      if (String(file) !== releaseManifestPath)
         return Reflect.apply(readFileSync, fs, [file, ...args]);
       return JSON.stringify({
         version: VERSION,

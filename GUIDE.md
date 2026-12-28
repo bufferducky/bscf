@@ -260,7 +260,7 @@ flowchart LR
 
 ### 更新版本与模板
 
-`bscf --version` 是终端当前使用的 CLI 版本，`.bscf/.version` 记录项目接入时应用的版本。用本地试用包更新时，先安装新版 CLI 和 Core，再在每个已接入项目根目录预览并同步。
+`bscf --version` 显示当前 CLI 版本，`.bscf/.version` 记录项目模板版本。先按[安装说明](QUICKSTART.md#1-安装命令行工具)升级 CLI。使用本地包时要同时安装 Core。然后在每个已接入的项目根目录预览并同步。
 
 ```sh
 bscf --version
