@@ -45,10 +45,10 @@ Use this skill only after task-creation consent has been given and the user is r
 If no task exists yet, create one:
 
 ```bash
-TASK_DIR=$({{PYTHON_CMD}} ./.bscf/scripts/task.py create "<short task title>" --description "<one-line summary>" --slug <slug>)
+TASK_DIR=$({{PYTHON_CMD}} ./.bscf/scripts/task.py create "<中文任务名>" --description "<一句话摘要>")
 ```
 
-Use a concise title from the user's request. Both the title and `--description` must be non-empty — `create` rejects blanks, and a record with either one empty is refused at archive. Use a slug without a date prefix. `task.py create` adds the `MM-DD-` directory prefix automatically.
+根据用户需求概括简短中文任务名。能从当前任务、链接或云效获取工作项或 Bug 展示编号时，将编号放在标题开头，如 `DEMO-123 商家查单核销`。没有编号时直接使用中文任务名。 Both the title and `--description` must be non-empty — `create` rejects blanks, and a record with either one empty is refused at archive. `task.py create` adds the `MM-DD-` directory prefix automatically.
 
 `task.py create` creates the default `prd.md`. Update that file with the current understanding before asking follow-up questions.
 

@@ -58,6 +58,8 @@ describe("validateTaskDirName", () => {
 
   it("isValidTaskDirName mirrors validateTaskDirName truthiness", () => {
     expect(isValidTaskDirName("05-13-foo")).toBe(true);
+    expect(isValidTaskDirName("12-28-DEMO-123-商家查单核销")).toBe(true);
+    expect(isValidTaskDirName("12-28-商家查单核销")).toBe(true);
     expect(isValidTaskDirName("bad")).toBe(false);
   });
 

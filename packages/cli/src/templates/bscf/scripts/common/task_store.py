@@ -202,13 +202,22 @@ def strip_blank(value: str | None) -> str:
     return (value or "").strip(BLANK_CHARS)
 
 
-def _slugify(title: str) -> str:
-    """Convert title to slug (only works with ASCII)."""
-    result = title.lower()
-    result = re.sub(r"[^a-z0-9]", "-", result)
-    result = re.sub(r"-+", "-", result)
-    result = result.strip("-")
-    return result
+_HAN = r"\u3400-\u4dbf\u4e00-\u9fff"
+_WORK_ITEM = re.compile(r"(?<![a-zA-Z0-9])([A-Z][A-Z0-9]*-\d+)(?![a-zA-Z0-9])")
+
+
+def _slugify(title: str, explicit: str | None = None) -> str:
+    """中文标题优先于旧版英文短名，云效展示编号只保留一次。"""
+    if explicit and not re.search(f"[{_HAN}]", title):
+        return explicit
+
+    item = _WORK_ITEM.search(title)
+    if not item and explicit:
+        item = _WORK_ITEM.match(explicit.upper())
+    if item:
+        title = re.sub(r"#?" + re.escape(item.group()), "", title, flags=re.I)
+    name = re.sub(f"[^a-z0-9{_HAN}]+", "-", title.lower()).strip("-")
+    return f"{item.group()}-{name}" if item and name else name
 
 
 def ensure_tasks_dir(repo_root: Path) -> Path:
@@ -602,6 +611,9 @@ def cmd_create(args: argparse.Namespace) -> int:
                 )
                 print(f"Pass only the slug body, e.g. --slug {m.group(3)}", file=sys.stderr)
                 return 1
+
+    if args.slug:
+        slug = _slugify(args.title, slug)
 
     # Resolve --parent before anything is created. An explicit --parent that
     # cannot be linked is a failed request, not a warning: creating the task

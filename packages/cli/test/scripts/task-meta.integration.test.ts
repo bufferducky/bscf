@@ -85,6 +85,23 @@ describe.skipIf(!hasPython())("task.py meta (task.json.meta access)", () => {
     fs.rmSync(tmp, { recursive: true, force: true });
   });
 
+  it.each([
+    ["商家查单核销", [], "商家查单核销"],
+    ["#DEMO-123 商家查单核销", ["--slug", "check-order"], "DEMO-123-商家查单核销"],
+    ["商家查单核销", ["--slug", "demo-123-check-order"], "DEMO-123-商家查单核销"],
+  ] as const)("creates a readable directory for %s (%j)", (title, args, slug) => {
+    const result = runTask(tmp, "create", title, "--description", "核销流程", ...args);
+    expect(result.status, result.stderr).toBe(0);
+    const dir = findTaskDir(tmp, slug);
+    expect(dir.slice(5)).toBe("-" + slug);
+    const file = path.join(tmp, ".bscf", "tasks", dir, "task.json");
+    expect(JSON.parse(fs.readFileSync(file, "utf8"))).toMatchObject({
+      id: slug,
+      name: slug,
+      title,
+    });
+  });
+
   it("creates the same empty evidence as the TypeScript check command", () => {
     const result = runTask(tmp, "create", "Evidence", "--slug", "evidence", "--description", "check fixture");
     expect(result.status, result.stderr).toBe(0);

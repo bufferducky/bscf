@@ -10,11 +10,11 @@
  * `00-slug` prefix, such as `00-bootstrap-guidelines` and `00-join-new-developer`.
  *
  * `MM` is the two-digit month, `DD` is the two-digit day, and `slug` is
- * a lower-kebab-case identifier composed of `[a-z0-9-]+` characters.
+ * a hyphenated name with optional Yunxiao key and Chinese characters.
  */
 
 const DATED_TASK_DIR_RE =
-  /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])-([a-z0-9]+(?:-[a-z0-9]+)*)$/;
+  /^(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])-((?:[A-Z][A-Z0-9]*-\d+-)?[a-z0-9\u3400-\u4dbf\u4e00-\u9fff]+(?:-[a-z0-9\u3400-\u4dbf\u4e00-\u9fff]+)*)$/;
 const SYSTEM_TASK_DIR_RE =
   /^00-(bootstrap-guidelines|join-[a-z0-9]+(?:-[a-z0-9]+)*)$/;
 
