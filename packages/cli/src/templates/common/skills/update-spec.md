@@ -4,11 +4,30 @@ When you learn something valuable (from debugging, implementing, or discussion),
 
 **Timing**: After completing a task, fixing a bug, or discovering a new pattern
 
-For tasks with a ContextDB binding, propose development standard changes
-against the published documents in the bound ContextDB. Follow the team's approval
-process for publication. Keep task findings with their PRD or review evidence.
-The local cache is read-only to the task. The local spec instructions below apply
-to projects that use local specs.
+For tasks with a ContextDB binding, propose changes against the published documents
+in the bound ContextDB. Keep task findings with their PRD or review evidence and use
+the local cache for reading. The local spec instructions below apply to projects that
+use local specs.
+
+## Submit a ContextDB Draft for Human Review
+
+1. Save the draft and target in `<task-dir>/validation/code-review/handoff.md`,
+   including the document ID and source version for a revision. Follow workflow
+   Phase 3.3 to ask for the user's submission decision after saving it.
+2. If the user chooses to send it, use the team's ContextDB CLI submission route
+   that guarantees human review before publication for this operation and target.
+   Check this for the actual operation, including whether it is a new document or a
+   revision. Enabling ingest review or disabling automatic ingest after a rewrite
+   alone does not establish that a submission must wait for human approval. If the
+   route cannot be verified, keep the draft local and tell the user what is missing.
+   The user's choice authorizes submission for review only.
+3. Verify an accepted submission with `ctxdb kb review get <review-id>` and
+   record the review ID, target and actual status in the handoff note. Report
+   a draft as awaiting human review only when the review record confirms it. An
+   upload acknowledgment alone does not confirm the review status. On resume,
+   look up an existing review ID or reconcile an uncertain submission before
+   attempting another upload. An outstanding human review can continue after
+   code handoff and task archive.
 
 ---
 

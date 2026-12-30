@@ -41,6 +41,8 @@ Shows the Phase Index (Plan / Execute / Finish) with routing + skill mapping.
 - `status=in_progress` + recorded full check → read `<task-dir>/validation/code-review/handoff.md` if present. After confirming verification, follow **3.3** for a missing or pending spec decision, **3.4** for task changes still awaiting commit, or **3.5** once the task commits are confirmed. Surface the next pending action in this reply.
 - `status=completed` (rare; usually archived immediately) → archive flow
 
+A ContextDB draft already submitted for human review has a recorded review ID. Reuse it on resume and continue the code handoff. If a previous submission result is uncertain, reconcile it before any retry. Offer a deferred draft for submission again only if the user brings it back into scope.
+
 For a ContextDB-bound task, only a successful
 `bscf verify --task "<task-path>" --acceptance "<task-path>/acceptance.json" --json`
 allows reuse and handoff. A Python report alone cannot authorize handoff.

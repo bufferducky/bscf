@@ -691,9 +691,11 @@ The goal is to capture debugging lessons so the same class of issue doesn't recu
 After the final full-scope `bscf verify` passes, proactively load `bscf-update-spec` and assess whether this task produced a reusable convention, contract, pitfall, or technical decision. Include the conclusion in the same reply as the final check results.
 
 - If there is nothing to record, say so in one sentence and proceed to Phase 3.4 without asking.
-- If there is a concrete update, name the authoritative document, summarize the proposed change and why it would help future tasks, and ask whether to capture it now. For approval, update the appropriate local spec or follow the team's publication process for bound ContextDB documents. If the user declines or defers, record that choice and proceed to Phase 3.4.
+- For a local spec update, name the document, summarize the change, and ask whether to update it now.
+- For a ContextDB proposal, save the draft to the handoff note before asking. In the same turn, use the host's interactive question tool when available (for example, `request_user_input_async` in Kettu). Ask “要把这份规范候选提交到 ContextDB 人工审核吗？” and show the target knowledge base, document and proposed change. Offer “送人工审核” and “稍后处理”. Use an explicit text question if the host has no interactive question tool.
+- “送人工审核” authorizes the assistant to submit the displayed draft for human review and report its receipt. Follow the ContextDB submission steps in `bscf-update-spec`. A material change to the draft or destination requires a new decision. If the user defers, declines, or dismisses the prompt, keep the draft locally and proceed to Phase 3.4.
 
-Keep the conclusion in `<task-dir>/validation/code-review/handoff.md` for another session to resume. Record the verification `input_digest`, the decision (no update, awaiting decision, handled, or declined/deferred), the rationale or proposal, and the next action. Once the user answers, update the same record. This note is for conversation handoff only and does not replace `evidence.json` or change task status.
+Keep the conclusion in `<task-dir>/validation/code-review/handoff.md` for another session to resume. Record the verification `input_digest`, the rationale or draft and its destination, the user's decision, and the next action. For a ContextDB submission, also record the submission result and any review ID and status. A confirmed submission awaiting human review can proceed to Phase 3.4. If submission cannot be verified or a review-only route is unavailable, record the reason, keep the draft locally, and proceed to the code handoff. This note is for conversation handoff only and does not replace `evidence.json` or change task status.
 
 #### 3.4 Commit changes `[required · once]`
 

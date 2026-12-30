@@ -218,6 +218,33 @@ describe("init() integration", () => {
     expect(fs.existsSync(path.join(tmpDir, ".kimi-code"))).toBe(false);
   });
 
+  it("installs the ContextDB review prompt and receipt instructions for Codex", async () => {
+    await init({ yes: true, codex: true });
+
+    const workflow = fs.readFileSync(
+      path.join(tmpDir, ".bscf/workflow.md"),
+      "utf8",
+    );
+    const skillRoot = path.join(tmpDir, ".agents/skills");
+    const updateSpec = fs.readFileSync(
+      path.join(skillRoot, "bscf-update-spec/SKILL.md"),
+      "utf8",
+    );
+    const resume = fs.readFileSync(
+      path.join(skillRoot, "bscf-continue/SKILL.md"),
+      "utf8",
+    );
+
+    expect(workflow).toContain(
+      "save the draft to the handoff note before asking",
+    );
+    expect(workflow).toContain("request_user_input_async");
+    expect(workflow).toContain("Offer “送人工审核” and “稍后处理”");
+    expect(updateSpec).toContain("guarantees human review before publication");
+    expect(updateSpec).toContain("ctxdb kb review get <review-id>");
+    expect(resume).toContain("reconcile it before any retry");
+  });
+
   it("#3b codex platform creates skills plus .codex assets", async () => {
     await init({ yes: true, codex: true });
 
