@@ -263,6 +263,7 @@ Main-session default: dispatch implement/check sub-agents. Sub-agent self-exempt
 Dispatch prompt starts with `Active task: <task path from task.py current>`. Read context: jsonl entries -> `prd.md` -> `design.md if present` -> `implement.md if present`.
 For work with a ContextDB binding, run `bscf context sync --ensure --task <task-dir> --json` before editing or checking, then require `bscf context check --task <task-dir> --json` to return `current`. Validate all pinned cache entries and read applicable guideline documents from their `entries[].file` paths. Policy documents provide machine-enforced rules, while ordinary pinned ContextDB documents provide development guidance. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → verify.
 Record the final verification result before Phase 3.4 manual commit handoff.
+After the final full-scope verification passes, the main session moves to Phase 3.3 before replying. When resuming this task, read `validation/code-review/handoff.md` in the task directory if present and use Phases 3.3–3.5 to surface the next pending action for this task.
 [/workflow-state:in_progress]
 
 <!-- Per-turn breadcrumb: shown while status='in_progress' when
@@ -276,6 +277,7 @@ Keep research, implementation, and checks in the main session in inline mode.
 Read context: `prd.md` -> `design.md if present` -> `implement.md if present`, plus relevant spec/research loaded by skills.
 For work with a ContextDB binding, run `bscf context sync --ensure --task <task-dir> --json` before editing or checking, then require `bscf context check --task <task-dir> --json` to return `current`. Validate all pinned cache entries and read applicable guideline documents from their `entries[].file` paths. Policy documents provide machine-enforced rules, while ordinary pinned ContextDB documents provide development guidance. Use the current `check --json` binding for AI results. For any quality check, follow step 2.2 and `bscf-check`. Include AI judgments for built-in rules, tracing sensitive fields into logs. Run check → evaluate --ai-result → verify.
 Record the final verification result before Phase 3.4 manual commit handoff.
+After the final full-scope verification passes, move to Phase 3.3 before replying. When resuming this task, read `validation/code-review/handoff.md` in the task directory if present and use Phases 3.3–3.5 to surface the next pending action for this task.
 [/workflow-state:in_progress-inline]
 
 ### Phase 3: Finish
@@ -686,16 +688,16 @@ The goal is to capture debugging lessons so the same class of issue doesn't recu
 
 #### 3.3 Spec update `[required · once]`
 
-Load the `bscf-update-spec` skill and review whether this task produced new knowledge worth recording:
-- Newly discovered patterns or conventions
-- Pitfalls you hit
-- New technical decisions
+After the final full-scope `bscf verify` passes, proactively load `bscf-update-spec` and assess whether this task produced a reusable convention, contract, pitfall, or technical decision. Include the conclusion in the same reply as the final check results.
 
-For ContextDB-bound tasks, propose revisions to the authoritative bound ContextDB documents and follow the team's publication process. For projects using local specs, update the relevant files under `.bscf/spec/`. Even if the conclusion is "nothing to update", walk through the judgment.
+- If there is nothing to record, say so in one sentence and proceed to Phase 3.4 without asking.
+- If there is a concrete update, name the authoritative document, summarize the proposed change and why it would help future tasks, and ask whether to capture it now. For approval, update the appropriate local spec or follow the team's publication process for bound ContextDB documents. If the user declines or defers, record that choice and proceed to Phase 3.4.
+
+Keep the conclusion in `<task-dir>/validation/code-review/handoff.md` for another session to resume. Record the verification `input_digest`, the decision (no update, awaiting decision, handled, or declined/deferred), the rationale or proposal, and the next action. Once the user answers, update the same record. This note is for conversation handoff only and does not replace `evidence.json` or change task status.
 
 #### 3.4 Commit changes `[required · once]`
 
-**Spec-sync preamble**: before drafting commits, ask: did this task fix a bug or surface non-obvious knowledge that belongs in the authoritative spec so future tasks can apply it? If yes, return to Phase 3.3 first — spec writes belong in the same task's commit batch, not as a forgotten follow-up.
+Resolve the Phase 3.3 decision before finalizing the commit handoff. Reuse a recorded decision if the relevant task scope and spec findings still apply. Return to Phase 3.3 if a later change affects that decision.
 
 Before the manual commit handoff, apply the review-evidence checks in Phase 2.2.
 Recheck the current code and rules after spec updates. Missing or stale evidence
@@ -704,14 +706,18 @@ returns to Phase 2.2.
 1. Inspect `git status --short`, `git diff`, and `git diff --cached`. Identify the
    current task's changes and preserve unrelated work.
 2. Give the user the proposed commit groups, affected paths, suggested titles,
-   actual verification results, and any remaining blockers. Use the project's
-   commit conventions.
+   actual verification results, the spec review conclusion, and any remaining
+   blockers. Use the project's commit conventions. In the same handoff note,
+   record the task-owned repositories, branches and paths for later commit
+   confirmation. Refresh the verification input digest if it changed.
 3. The user stages and commits after reviewing the handoff. Archive and journal
    files are handled separately during finish-work, which uses `--no-commit`.
 
 #### 3.5 Wrap-up reminder
 
-After the above, remind the user they can run `/finish-work` to wrap up (archive the task, record the session).
+When the user reports a commit or a later conversation resumes this task, read the handoff note and inspect Git status, history and commit diffs for the recorded repositories and paths. Confirm the task changes are covered by the commits and no task-owned changes remain uncommitted. Unrelated work or a changed `HEAD` alone does not establish that the task was committed.
+
+Surface only the next pending action. An unresolved spec proposal returns to Phase 3.3, and outstanding task changes stay at the Phase 3.4 commit handoff. Apply the existing CLI verification rules on resume. If evidence needs refreshing after a commit, reuse the recorded spec decision if the relevant findings still apply. Once verification passes and the task commits are confirmed, prompt the user to run `bscf-finish-work` to archive the task and write the journal. Wait for their request to run it.
 
 ---
 

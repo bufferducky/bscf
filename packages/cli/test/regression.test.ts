@@ -8178,6 +8178,29 @@ print(len(entries))
     expect(ctx).not.toContain("bscf-channel");
   });
 
+  it("restores the closing instructions when another session resumes the task", () => {
+    setupTaskRepo();
+    const taskPath = ".bscf/tasks/issue-106";
+    writeSessionContext("codex_workflow-a", taskPath);
+    writeSessionContext("codex_workflow-b", taskPath);
+    writeWorkflowMd(templateWorkflowMd());
+    const hook = writeCodexInjectHook();
+
+    for (const sessionId of ["workflow-a", "workflow-b", "unbound"]) {
+      const parsed = JSON.parse(
+        runPython(hook, JSON.stringify({ cwd: tmpDir, session_id: sessionId })),
+      ) as { hookSpecificOutput: { additionalContext: string } };
+      const context = parsed.hookSpecificOutput.additionalContext;
+      if (sessionId === "unbound") {
+        expect(context).not.toContain("validation/code-review/handoff.md");
+      } else {
+        expect(context).toContain("final full-scope verification passes");
+        expect(context).toContain("validation/code-review/handoff.md");
+        expect(context).toContain("Phases 3.3–3.5");
+      }
+    }
+  });
+
   it("[issue-codex-dispatch-mode] codex breadcrumb routes to plain status when codex.dispatch_mode=sub-agent", () => {
     setupTaskRepo();
     writeSessionContext("codex_workflow-a", ".bscf/tasks/issue-106");

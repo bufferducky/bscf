@@ -160,6 +160,8 @@ Map every approved ID exactly once in `<task-dir>/acceptance.json` as `{"items":
 Run `bscf verify --task <task-dir> --acceptance <task-dir>/acceptance.json --json`.
 Only the verification result authorizes handoff. Python captures and reports are supplemental.
 
+After the final full-scope verification passes, the main session follows workflow Phase 3.3 in the same turn. Assess whether a concrete spec update is useful, record the conclusion in the task handoff note, and include it in the check reply. Ask for a decision only when there is a specific update to propose. A failed or intermediate check stays in Phase 2.2.
+
 For optional Python reports, save the task-local report with the inspected scope,
 findings, commands, results, and validation gaps. Record its status and scope
 using `review_evidence.py`. The report is informational and does not authorize

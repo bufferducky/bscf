@@ -11,6 +11,7 @@ Resume work on the current task — pick up at the right phase/step in `.bscf/wo
 ```
 
 Confirms: current task, git state, recent commits.
+If the user explicitly names a task to resume, use that task's artifacts and verification evidence. If no task is selected or named, leave other sessions' tasks alone.
 
 When the project has a ContextDB binding, run
 `bscf context sync --ensure --task "<task-path>" --json` before editing or reusing evidence.
@@ -37,7 +38,7 @@ Shows the Phase Index (Plan / Execute / Finish) with routing + skill mapping.
 - When delegating implementation or checks, use **1.3** to prepare the role’s JSONL context before dispatch.
 - `status=in_progress` + implementation not started → **2.1**
 - `status=in_progress` + implementation done, not yet checked → **2.2**
-- `status=in_progress` + recorded full check still current → **3.3** (spec update) → **3.4** (manual commit handoff)
+- `status=in_progress` + recorded full check → read `<task-dir>/validation/code-review/handoff.md` if present. After confirming verification, follow **3.3** for a missing or pending spec decision, **3.4** for task changes still awaiting commit, or **3.5** once the task commits are confirmed. Surface the next pending action in this reply.
 - `status=completed` (rare; usually archived immediately) → archive flow
 
 For a ContextDB-bound task, only a successful
