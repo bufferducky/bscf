@@ -1,3 +1,10 @@
+import fs from "node:fs";
+import path from "node:path";
+import { repositoryHasChanges } from "./repository-snapshot.js";
+import {
+  readWorkspaceRepositorySpecs,
+  resolveWorkspaceRepositories,
+} from "./workspace-repositories.js";
 import {
   digestJson,
   discoverPolicyDocument,
@@ -35,6 +42,64 @@ export interface PolicyEvidenceBinding {
   policy_bundle?: string;
 }
 
+/** 按任务声明和已映射仓库的实际改动取并集，未配置路由时沿用项目绑定。 */
+export function resolveTaskBinding(
+  root: string,
+  taskDir: string,
+): ContextBinding | null {
+  const binding = resolveContextBinding(root);
+  if (!binding) return null;
+  const file = path.join(root, ".bscf", "config.yaml");
+  if (!fs.existsSync(file)) return binding;
+  const lines = fs.readFileSync(file, "utf8").split(/\r?\n/u);
+  const start = lines.findIndex((line) =>
+    /^policy_routes:\s*(?:#.*)?$/u.test(line),
+  );
+  if (start < 0) return binding;
+
+  const task = readTaskJson(taskDir);
+  const selected = new Set<string>();
+  const routes = new Map<string, string>();
+  for (const line of lines.slice(start + 1)) {
+    const entry = line.split("#")[0].trim();
+    if (!entry) continue;
+    if (!line.startsWith(" ")) break;
+    const match = /^([A-Za-z0-9_./-]+):\s*([A-Za-z0-9_.-]+)$/u.exec(entry);
+    if (!match || routes.has(match[1])) {
+      throw new Error("Invalid or duplicate policy_routes entry: " + entry);
+    }
+    const [, directory, bundle] = match;
+    routes.set(directory, bundle);
+    if (fs.existsSync(path.join(root, directory, ".git"))) {
+      const [repo] = resolveWorkspaceRepositories(root, [
+        { id: directory, path: directory },
+      ]);
+      if (repositoryHasChanges(repo.gitRoot)) selected.add(bundle);
+    }
+  }
+  if (!routes.size)
+    throw new Error("policy_routes requires at least one project");
+  const declared = Array.isArray(task.repositories) ? task.repositories : [];
+  const paths = new Set<unknown>(declared.map((repo) => repo.path));
+  if (typeof task.package === "string") {
+    const project = readWorkspaceRepositorySpecs(root).find(
+      (spec) => spec.id === task.package,
+    );
+    if (project || !paths.size || routes.has(task.package))
+      paths.add(project?.path ?? task.package);
+  }
+  for (const directory of paths) {
+    if (typeof directory !== "string")
+      throw new Error("Task repository requires a path");
+    const normalized = path.normalize(directory).replace(/\/$/u, "");
+    const target = routes.get(normalized) ?? binding.policy_bundle;
+    if (!target) throw new Error("No policy route for " + directory);
+    selected.add(target);
+  }
+  if (!selected.size) return binding;
+  return { ...binding, policy_bundle: [...selected].sort().join("+") };
+}
+
 /**
  * Discover a Policy bundle from ContextDB documents. Ordinary knowledge
  * documents are ignored, and an omitted selector is safe only for one bundle.
@@ -64,13 +129,18 @@ export function selectPolicyBundle(
   }
 
   if (requestedBundle) {
-    const selected = groups.get(requestedBundle);
-    if (!selected) {
-      throw new Error(
-        `ContextDB policy bundle '${requestedBundle}' was not found`,
-      );
-    }
-    return validateSelectedBundle(selected);
+    // 每个包先独立校验，合并后复用核心的规则去重与摘要计算。
+    const bundles = requestedBundle.split("+").map((id) => {
+      const selected = groups.get(id);
+      if (!selected) {
+        throw new Error(`ContextDB policy bundle '${id}' was not found`);
+      }
+      return validateSelectedBundle(selected);
+    });
+    if (bundles.length === 1) return bundles[0];
+    return validateSelectedBundle(
+      bundles.map((bundle) => ({ ...bundle, bundle_id: requestedBundle })),
+    );
   }
   if (groups.size === 0) return null;
   if (groups.size > 1) {
@@ -105,7 +175,7 @@ export function requireBoundPolicy(
   root: string,
   taskDir: string,
 ): PolicyBundle | null {
-  const binding = resolveContextBinding(root);
+  const binding = resolveTaskBinding(root, taskDir);
   if (!binding) return null;
   const task = readTaskJson(taskDir);
   if (task.contextdb !== undefined) {

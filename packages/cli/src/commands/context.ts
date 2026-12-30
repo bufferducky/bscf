@@ -39,6 +39,7 @@ import { resolveContextBinding } from "../utils/context-binding.js";
 import {
   requireBoundPolicy,
   selectPolicyBundle,
+  resolveTaskBinding,
   type PolicyDocument,
 } from "../utils/context-policy.js";
 
@@ -220,7 +221,7 @@ export async function syncContext(
   const taskDir = resolveTaskDir(cwd, options.task);
   const taskJsonPath = path.join(taskDir, FILE_NAMES.TASK_JSON);
   const taskId = readTaskId(taskJsonPath);
-  const binding = resolveContextBinding(cwd);
+  const binding = resolveTaskBinding(cwd, taskDir);
   if (options.ensure && !binding)
     return { task: taskDir, status: "not_applicable" };
   const statePaths = initializeTaskContextState(taskDir, taskId);

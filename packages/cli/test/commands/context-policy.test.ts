@@ -2,7 +2,7 @@ import { execFileSync } from "node:child_process";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { onTestFinished, afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { runCheck } from "../../src/commands/check.js";
 import { syncContext } from "../../src/commands/context.js";
 import { runEvaluate } from "../../src/commands/evaluate.js";
@@ -117,6 +117,66 @@ if (args[1] === "documents-list") {
     await expect(syncContext({ task })).resolves.toMatchObject({
       rules: ["backend-comments"],
     });
+  });
+
+  it("selects task repositories and invalidates cached rules on cross-stack edits", async () => {
+    fs.writeFileSync(path.join(root, ".bscf", "config.yaml"), [
+      "contextdb:", "  knowledge_base: team-specs", "  policy_bundle: team-backend",
+      "policy_routes:", "  web: team-frontend", "  api: team-backend",
+    ].join("\n"));
+    fs.writeFileSync("docs.json", JSON.stringify({
+      api: policyDocument("team-backend", "backend-comments"),
+      web: policyDocument("team-frontend", "frontend-layout"),
+    }));
+    fs.mkdirSync("api");
+    execFileSync("git", ["init", "-q", "api"]);
+    fs.writeFileSync(path.join(task, "task.json"), JSON.stringify({
+      id: "policy-task", repositories: [{ id: "web", path: "./web" }],
+    }));
+    expect((await syncContext({ task })).rules).toEqual(["frontend-layout"]);
+    fs.writeFileSync("api/change.txt", "new");
+    const mixed = await syncContext({ task, ensure: true });
+    expect(mixed.rules).toEqual(["backend-comments", "frontend-layout"]);
+    expect((await syncContext({ task, ensure: true })).status).toBe("current");
+    fs.unlinkSync("api/change.txt");
+    expect((await syncContext({ task, ensure: true })).rules).toEqual(["frontend-layout"]);
+  });
+
+  it("blocks incomplete cross-stack reviews and accepts both sets of evidence", async () => {
+    fs.writeFileSync(".bscf/config.yaml", [
+      "contextdb:", "  knowledge_base: team-specs", "  policy_bundle: team-backend",
+      "policy_routes:", "  web: team-frontend", "  api: team-backend",
+    ].join("\n"));
+    fs.writeFileSync("docs.json", JSON.stringify({
+      api: policyDocument("team-backend", "backend-comments"),
+      web: policyDocument("team-frontend", "frontend-layout"),
+    }));
+    fs.writeFileSync("acceptance.json", JSON.stringify({
+      items: [{ id: "AC01", status: "passed", evidence: "policy" }],
+    }));
+    fs.writeFileSync(path.join(task, "task.json"), JSON.stringify({
+      id: "policy-task", package: "web", status: "in_progress",
+      repositories: [{ id: "api", path: "." }],
+    }));
+    await syncContext({ task });
+    execFileSync("git", ["add", "."]);
+    execFileSync("git", ["commit", "-qm", "fixture"]);
+    const checked = await runCheck({
+      task,
+      command: [JSON.stringify([process.execPath, "-e", "process.exit(0)"])],
+    });
+    expect(checked.binding?.policy_bundle).toBe("team-backend+team-frontend");
+    const aiResult = path.join(os.tmpdir(), path.basename(root) + "-results.json");
+    onTestFinished(() => fs.rmSync(aiResult, { force: true }));
+    const passed = { status: "passed", reason: "Reviewed the changed behavior" };
+    const results: Record<string, typeof passed> = { "backend-comments": passed };
+    fs.writeFileSync(aiResult, JSON.stringify({ binding: checked.binding, results }));
+    expect(runEvaluate({ task, aiResult }).status).not.toBe("passed");
+    expect((await runVerify({ task, acceptance: "acceptance.json" })).status).toBe("blocked");
+    results["frontend-layout"] = passed;
+    fs.writeFileSync(aiResult, JSON.stringify({ binding: checked.binding, results }));
+    expect(runEvaluate({ task, aiResult }).status).toBe("passed");
+    expect((await runVerify({ task, acceptance: "acceptance.json" })).status).toBe("passed");
   });
 
   it("uses the same binding for check, evaluate, and verify", async () => {

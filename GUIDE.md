@@ -256,6 +256,25 @@ flowchart LR
 | `missing` 或 `unknown` | 核对是否已经同步、任务路径是否正确，并检查缓存和引用记录。 |
 | 证据已过期或缺验收记录 | 查看 `--json` 的验证结果，补齐真实记录或复跑失效步骤后再验证。 |
 
+### 按仓库选择必检规则
+
+单端项目可直接设置 `contextdb.policy_bundle`。在同一工作区管理多个仓库时，可在 `.bscf/config.yaml` 顶层增加 `policy_routes`。键为仓库相对工作区根目录的路径，值为知识库中发布的规则包 ID。
+
+```yaml
+contextdb:
+  knowledge_base: gyl-specs
+  policy_bundle: supply-backend
+
+policy_routes:
+  web: supply-frontend
+  mini-app: supply-frontend
+  api: supply-backend
+```
+
+建任务时在 `task.json.repositories` 声明涉及的仓库，或用 `package` 指定项目。BSCF 同时检查映射仓库的 Git 工作区，已暂存、未暂存和未跟踪的文件都可能使任务额外加载一端的规则。其他任务遗留的改动也会计入。未匹配的项目使用默认包。跨端任务合并两端规则，缺少任一指定规则包或出现重复规则 ID 时会报错。独立工作区各自执行门禁。
+
+开发前执行 `bscf context sync --ensure --task <任务路径> --json`，核对 `rules`。仓库范围变化后重新同步并运行 `bscf check --task <任务路径> --json`，按最新的 `binding` 提交逐条评估。缺少必检评估时，`evaluate` 和 `verify` 都会阻断。
+
 ## 7. 维护项目接入
 
 ### 更新版本与模板
