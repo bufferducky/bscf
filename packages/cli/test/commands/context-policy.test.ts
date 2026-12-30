@@ -15,6 +15,7 @@ import {
 import {
   cacheDocument,
   loadCacheIndex,
+  readCachedDocument,
   writeCacheIndex,
 } from "../../src/utils/contextdb-cache.js";
 
@@ -65,11 +66,13 @@ const fs = require("node:fs");
 const {createHash} = require("node:crypto");
 if (process.env.BSCF_TEST_CTXDB_FAIL === "1") process.exit(1);
 const docs = JSON.parse(fs.readFileSync("docs.json", "utf8"));
+const pending = process.env.BSCF_TEST_PENDING_DRAFT;
 const args = process.argv.slice(2);
 if (!args.includes("--kb-name=team-specs")) process.exit(1);
 if (args[1] === "documents-list") {
-  console.log(JSON.stringify({documents: Object.entries(docs).map(([id, text]) => ({id, name: id + ".md", content_hash: createHash("sha256").update(text).digest("hex")}))}));
+  console.log(JSON.stringify({documents: Object.entries(docs).map(([id, text]) => ({id, name: id + ".md", ingest_status: id === pending ? "pending_review" : "succeeded", content_hash: createHash("sha256").update(text).digest("hex")}))}));
 } else if (args[1] === "document-chunks") {
+  if (args[3] === pending) process.exit(3);
   console.log(JSON.stringify({total: 1, chunks: [{index: 0, content: docs[args[3]]}]}));
 } else process.exit(2);
 `,
@@ -99,6 +102,106 @@ if (args[1] === "documents-list") {
       status: "current",
       policy_digest: first.policy_digest,
     });
+  });
+
+  it("checks remote versions, migrates old paths and keeps only the latest title", async () => {
+    const policy = policyDocument("team-backend", "backend-comments");
+    fs.writeFileSync("docs.json", JSON.stringify({ policy, guide: "# first" }));
+    await syncContext({ task });
+    const index = loadCacheIndex(root);
+    const active = index.documents["team-specs/policy"];
+    const old = index.documents["team-specs/guide"];
+    const original = path.join(root, active.file);
+    const dated = active.file.replace(".md", "--" + active.digest.slice(0, 12) + ".md");
+    fs.renameSync(original, dated);
+    active.file = dated;
+    const historical = { ...old, file: old.file.replace(".md", "--" + old.digest.slice(0, 12) + ".md") };
+    fs.copyFileSync(old.file, historical.file);
+    index.history = { [historical.file]: historical };
+    writeCacheIndex(root, index);
+    const receipt = path.join(task, "knowledge-receipts.json");
+    const first = fs.readFileSync(receipt, "utf8");
+    await syncContext({ task, ensure: true });
+    expect(fs.readFileSync(receipt, "utf8")).toBe(first);
+    expect(fs.existsSync(dated)).toBe(false);
+    expect(fs.existsSync(historical.file)).toBe(false);
+    expect(fs.readFileSync(original, "utf8")).toBe(policy);
+    expect(loadCacheIndex(root).history).toBeUndefined();
+    fs.writeFileSync("docs.json", JSON.stringify({ policy: policy + " changed" }));
+    const result = await syncContext({ task, ensure: true });
+    expect(result.receipts_after).toBe(2);
+    expect(fs.readFileSync(original, "utf8")).toBe(policy + " changed");
+    expect(fs.existsSync(old.file)).toBe(false);
+    expect(fs.readdirSync(path.dirname(original))).toEqual(["policy.md"]);
+  });
+
+  it("serializes simultaneous syncs, deduplicates receipts and rolls back a failed publish", async () => {
+    const policy = policyDocument("team-backend", "backend-comments");
+    fs.writeFileSync("docs.json", JSON.stringify({ policy, guide: "# first" }));
+    await Promise.all([syncContext({ task }), syncContext({ task, ensure: true })]);
+    const receipt = fs.readFileSync(path.join(task, "knowledge-receipts.json"), "utf8");
+    expect(JSON.parse(receipt).receipts).toHaveLength(1);
+    const previous = loadCacheIndex(root);
+    const doc = previous.documents["team-specs/policy"];
+    const guide = previous.documents["team-specs/guide"];
+    fs.writeFileSync("docs.json", JSON.stringify({ policy: policy + " revised", guide: "# second" }));
+    const rename = fs.renameSync;
+    const fail = vi.spyOn(fs, "renameSync").mockImplementation((src, dest) => {
+      if (String(dest).endsWith("pins.json")) throw new Error("simulated pin failure");
+      rename(src, dest);
+    });
+    try {
+      await expect(syncContext({ task })).rejects.toThrow("simulated pin failure");
+    } finally {
+      fail.mockRestore();
+    }
+    expect(loadCacheIndex(root)).toEqual(previous);
+    expect(readCachedDocument(root, doc)).toBeTruthy();
+    expect(readCachedDocument(root, guide)).toBeTruthy();
+    expect(fs.readFileSync(path.join(task, "knowledge-receipts.json"), "utf8")).toBe(receipt);
+    await expect(syncContext({ task })).resolves.toMatchObject({ receipts_after: 2 });
+  });
+
+  it("rechecks online at verify and invalidates only the applicable policy", async () => {
+    const backend = policyDocument("team-backend", "backend-comments");
+    const web = policyDocument("team-frontend", "web-layout");
+    fs.appendFileSync(".bscf/config.yaml", "  policy_bundle: team-backend\n");
+    fs.writeFileSync(".gitignore", "docs.json\nreview.json\n");
+    fs.writeFileSync("docs.json", JSON.stringify({ backend, web }));
+    fs.writeFileSync("acceptance.json", JSON.stringify({ items: [{ id: "AC01", status: "passed", evidence: "review" }] }));
+    await syncContext({ task });
+    execFileSync("git", ["add", "."]);
+    execFileSync("git", ["commit", "-qm", "fixture"]);
+    const check = await runCheck({task, command: [JSON.stringify([process.execPath, "-e", "process.exit(0)"])]});
+    fs.writeFileSync("review.json", JSON.stringify({
+      binding: check.binding,
+      results: { "backend-comments": { status: "passed", reason: "checked changes" } },
+    }));
+    expect(runEvaluate({task, aiResult:"review.json"}).status).toBe("passed");
+    fs.writeFileSync("docs.json", JSON.stringify({ web: web + " update", backend }));
+    const options = {task,acceptance:"acceptance.json"};
+    const allowed = await runVerify(options);
+    expect(allowed.errors).toEqual([]);
+    expect(allowed.status).toBe("passed");
+    expect(fs.readFileSync(".bscf/cache/contextdb/team-specs/web.md", "utf8")).toBe(web + " update");
+    fs.writeFileSync("docs.json", JSON.stringify({ backend: backend + " update", web }));
+    const changed = await runVerify(options);
+    expect(changed.status).toBe("blocked");
+    expect(changed.errors.join(" ")).toContain("policy changed");
+  });
+
+  it("excludes new review drafts and preserves the cache if a known document loses its published status", async () => {
+    fs.writeFileSync("docs.json", JSON.stringify({
+      backend: policyDocument("team-backend", "backend-comments"),
+      draft: policyDocument("team-backend", "unapproved-rule"),
+    }));
+    vi.stubEnv("BSCF_TEST_PENDING_DRAFT", "draft");
+    await expect(syncContext({task})).resolves.toMatchObject({rules: ["backend-comments"]});
+    const previous = loadCacheIndex(root);
+    expect(Object.keys(previous.documents)).toEqual(["team-specs/backend"]);
+    vi.stubEnv("BSCF_TEST_PENDING_DRAFT", "backend");
+    await expect(syncContext({task})).rejects.toThrow("ContextDB document is not ready: backend");
+    expect(loadCacheIndex(root)).toEqual(previous);
   });
 
   it("requires an explicit bundle when a knowledge base contains multiple bundles", async () => {
@@ -239,7 +342,7 @@ if (args[1] === "documents-list") {
     expect(result.contextdb.binding).toBe("missing");
   });
 
-  it("reuses a complete policy cache when stale recovery cannot reach ContextDB", async () => {
+  it("keeps a complete cache for offline work and blocks delivery without a version check", async () => {
     fs.writeFileSync(
       path.join(root, "docs.json"),
       JSON.stringify({ policy: policyDocument("team-backend", "backend-comments") }),
@@ -291,7 +394,8 @@ if (args[1] === "documents-list") {
 
       const result = await runVerify({ task, acceptance: "acceptance.json" });
 
-      expect(result.status).toBe("passed");
+      expect(result.status).toBe("blocked");
+      expect(result.errors.join(" ")).toContain("Cannot verify the latest ContextDB policy");
       expect(result.contextdb.offline_reuse).toBe(true);
       expect(loadContextState(path.join(root, task, "context-state.json"))).toMatchObject({
         offline: { cache_only: true },

@@ -244,9 +244,10 @@ flowchart LR
 ```
 
 1. **检索。** 使用 `bscf context search "测试规范" --kb <知识库名> --task <任务路径>` 查找资料。任务回执保存查询和来源摘要，便于后续辨认引用依据。
-2. **同步。** 用 `bscf context sync --task <任务路径> --manifest <清单文件>` 同步本地清单；使用在线提供方时配置 `BSCF_CONTEXTDB_KB`。同步将文档写入项目缓存，并在任务目录下固定引用。可用 `--policy <文件>` 同步 JSON 策略包。
-3. **检查有效性。** 用 `bscf context check --task <任务路径> --json` 查看缓存状态。将同步和验收映射准备在跑检查之前。
-4. **执行验收。** 完成检查和适用的策略评估后，运行 `bscf verify --task <任务路径> --acceptance <验收映射>`。如要用本地清单进行一次过期恢复，可再传入 `--manifest`。
+2. 开始或恢复任务时运行 `bscf context sync --ensure --task <任务路径> --json`。联网时按文档 ID 比对云端清单和本地摘要，只下载有变化或损坏的正文。使用本地清单时显式指定 `--manifest <文件>`。
+3. 用 `bscf context check --task <任务路径> --json` 检查本地绑定，打开 `entries[].file` 查阅当前任务适用的文档。项目缓存按知识库保存一份最新正文，Markdown 使用中文标题，同名冲突时加文档标识。首次同步会迁移旧路径并清理已确认归属的历史文件。回执保留当时的文档 ID、摘要和时间。
+4. `bscf verify --task <任务路径> --acceptance <验收映射>` 在放行前再次核对版本。适用的规则或共享指南发生变化时，重新读取变更内容，执行 `check`、`evaluate` 和 `verify`。只更新其他规则包的正文时可沿用当前任务证据。
+5. 断网时，已绑定且本地校验完整的任务可以继续开发，`offline_reuse` 表示复用了本地版本。联网后再执行最终验证。日常同步自动清理旧版，手动执行 `bscf context cache gc --json` 可回收历史文件和无任务引用的缓存。
 
 | 返回或提示 | 处理方式 |
 | --- | --- |

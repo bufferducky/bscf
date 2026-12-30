@@ -107,6 +107,7 @@ export function resolveTaskBinding(
 export function selectPolicyBundle(
   documents: PolicyDocument[],
   requestedBundle?: string,
+  excludedDocuments?: Set<string>,
 ): PolicyBundle | null {
   const groups = new Map<string, PolicyBundle[]>();
   for (const document of [...documents].sort((left, right) =>
@@ -123,6 +124,13 @@ export function selectPolicyBundle(
           : null,
     });
     if (!policy) continue;
+    if (
+      requestedBundle &&
+      !requestedBundle.split("+").includes(policy.bundle_id)
+    ) {
+      excludedDocuments?.add(document.doc_id);
+      continue;
+    }
     const group = groups.get(policy.bundle_id) ?? [];
     group.push(policy);
     groups.set(policy.bundle_id, group);

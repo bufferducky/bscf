@@ -154,9 +154,7 @@ describe("ContextDB cache", () => {
     });
     const dir = path.join(root, ".bscf/cache/contextdb");
     const body = path.join(root, doc.file);
-    expect(doc.file).toBe(
-      `.bscf/cache/contextdb/gyl-specs/供应链规范--${doc.digest.slice(0, 12)}.md`,
-    );
+    expect(doc.file).toBe(`.bscf/cache/contextdb/gyl-specs/供应链规范.md`);
     expect(fs.readdirSync(path.dirname(body))).toEqual([path.basename(body)]);
     const markdown = value.chunks[0].content + "\n\n" + value.chunks[1].text;
     expect(fs.readFileSync(body, "utf8")).toBe(markdown);
@@ -174,6 +172,81 @@ describe("ContextDB cache", () => {
     const deleted = gcContextDbCache(root);
     expect(deleted.removed).toContain(doc.digest);
     expect(fs.existsSync(body)).toBe(false);
+  });
+
+  it("collects legacy versions despite archived pins without touching foreign Markdown", () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-cache-history-"));
+    const old = cacheDocument(root, {
+      kb_id: "kb",
+      doc_id: "old",
+      value: { text: "obsolete" },
+    });
+    const task = path.join(root, ".bscf/tasks/archive/old");
+    fs.mkdirSync(path.join(task, "knowledge-cache"), { recursive: true });
+    const pins = createInitialPins();
+    const current = cacheDocument(root, {
+      kb_id: "kb",
+      doc_id: "live",
+      name: "规范.md",
+      value: { chunks: [{ content: "live" }] },
+    });
+    applyCacheSync(root, pins, [current], {
+      current_snapshot_id: null,
+      content_hash: null,
+    });
+    const index = loadCacheIndex(root);
+    index.history = { [old.file]: old };
+    writeCacheIndex(root, index);
+    pins.pins["kb/old"] = {
+      kb_id: "kb",
+      doc_id: "old",
+      digest: old.digest,
+      required: true,
+      snapshot_id: null,
+    };
+    fs.writeFileSync(
+      path.join(task, "knowledge-cache/pins.json"),
+      JSON.stringify(pins),
+    );
+    const foreign = path.join(root, ".bscf/cache/contextdb/kb/笔记.md");
+    fs.writeFileSync(foreign, "keep");
+    const result = gcContextDbCache(root);
+    expect(result.removed).toEqual([old.digest]);
+    expect(loadCacheIndex(root).history).toBeUndefined();
+    expect(fs.existsSync(path.join(root, old.file))).toBe(false);
+    expect(fs.readFileSync(foreign, "utf8")).toBe("keep");
+    expect(readCachedDocument(root, current)).toEqual({
+      chunks: [{ content: "live" }],
+    });
+  });
+
+  it("separates same-title Markdown documents and safely handles rename", () => {
+    root = fs.mkdtempSync(path.join(os.tmpdir(), "bscf-same-title-"));
+    const pins = createInitialPins();
+    const metadata = { current_snapshot_id: null, content_hash: null };
+    const a = {
+      kb_id: "kb",
+      doc_id: "a",
+      name: "规范.md",
+      value: { chunks: [{ content: "first" }] },
+    };
+    const b = { ...a, doc_id: "b", value: { chunks: [{ content: "second" }] } };
+    const first = cacheDocument(root, a);
+    const second = cacheDocument(root, b);
+    applyCacheSync(root, pins, [first, second], metadata);
+    expect(second.file).not.toBe(first.file);
+    const changed = cacheDocument(root, {
+      ...b,
+      value: { chunks: [{ content: "updated" }] },
+    });
+    expect(changed.file).toBe(second.file);
+    const renamed = cacheDocument(root, { ...a, name: "新规范.md" });
+    applyCacheSync(root, pins, [renamed, changed], metadata);
+    expect(fs.existsSync(path.join(root, first.file))).toBe(false);
+    expect(readCachedDocument(root, renamed)).toEqual(a.value);
+    expect(readCachedDocument(root, changed)).toEqual({
+      chunks: [{ content: "updated" }],
+    });
   });
 
   it("reuses an existing legacy file for the same document version", () => {

@@ -18,6 +18,8 @@ changes, and new files. Preserve other work and honor read-only requests.
 
 ## Step 2: Read Task Artifacts and Applicable Specs
 
+同步会核对云端版本。若返回 `offline_reuse: true`，仅使用通过本地校验的正文开发，联网后重新验证。旧回执只用于核对摘要，请通过当前 `entries[].file` 定位文件。适用规则更新后须复查并重新生成检查和评估证据。
+
 For work with a ContextDB binding, including short requests such as “开发完成，帮我检查”,
 run `bscf context sync --ensure --task "<task-path>" --json`. Stop if it fails.
 Run `bscf context check --task "<task-path>" --json` and read the relevant

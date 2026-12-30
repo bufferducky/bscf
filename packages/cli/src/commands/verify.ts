@@ -237,9 +237,10 @@ async function recoverStaleContext(
   };
 
   let freshness = before;
-  if (freshness.status === "stale") {
+  if (bindingPresent || freshness.status === "stale") {
     recovery.attempted = true;
-    recovery.trigger = "context_stale_recovery";
+    recovery.trigger =
+      freshness.status === "stale" ? "context_stale_recovery" : null;
     try {
       await syncContext({ task: taskDir, manifest: options.manifest }, root);
       freshness = checkContextFreshness({ task: taskDir }, root);
@@ -247,6 +248,7 @@ async function recoverStaleContext(
       recovery.new_snapshot_id = freshness.current_snapshot_id;
       recovery.result = freshness.status === "current" ? "passed" : "failed";
       contextdb.sync = "succeeded";
+      contextdb.offline_reuse = false;
       contextdb.cache_status =
         freshness.status === "current" && hasCompleteBoundPolicy(root, taskDir)
           ? "complete"
@@ -261,6 +263,8 @@ async function recoverStaleContext(
       recovery.error = message;
       contextdb.sync = "failed";
       contextdb.error = message;
+      if (bindingPresent)
+        errors.push("Cannot verify the latest ContextDB policy: " + message);
       if (hasCompleteBoundPolicy(root, taskDir)) {
         updateOfflineState(
           evidencePaths(taskDir).contextState,

@@ -8,6 +8,7 @@ import {
   writeKnowledgeCache,
 } from "@baisui/bscf-core/contextdb";
 import { FILE_NAMES, PATHS } from "../constants/paths.js";
+import { withLock } from "../commands/channel/store/lock.js";
 import { writeFileAtomic } from "./atomic-write.js";
 import {
   decodeMarkdownCache,
@@ -15,7 +16,6 @@ import {
   type MarkdownCacheLayout,
 } from "./contextdb-markdown-cache.js";
 import {
-  loadKnowledgeReceiptsFile,
   loadPins,
   type ContextDbPin,
   type KnowledgeCachePinsDocument,
@@ -115,18 +115,6 @@ function renderCacheCatalog(
   directory: string,
   index: ContextDbCacheIndex,
 ): string {
-  const available = new Set<string>();
-  for (const file of fs.readdirSync(directory, { withFileTypes: true })) {
-    if (file.isFile() && /^[a-f0-9]{64}\.json$/u.test(file.name))
-      available.add(file.name);
-    if (!file.isDirectory()) continue;
-    for (const child of fs.readdirSync(path.join(directory, file.name), {
-      withFileTypes: true,
-    })) {
-      if (child.isFile() && /--[a-f0-9]{12,64}\.(?:json|md)$/u.test(child.name))
-        available.add(`${file.name}/${child.name}`);
-    }
-  }
   const current = Object.values(index.documents)
     .map((document) => ({
       ...document,
@@ -148,46 +136,15 @@ function renderCacheCatalog(
     "| 文档名称 | 知识库 | 文档 ID | 版本摘要 |",
     "| --- | --- | --- | --- |",
   ];
-  const indexed = new Set<string>();
   for (const document of current) {
     const file = document.file.slice(PATHS.CONTEXTDB_CACHE.length + 1);
-    indexed.add(file);
     const label = escapeCatalogText(document.displayName);
-    const link = available.has(file)
+    const link = fs.existsSync(path.join(directory, file))
       ? `[${label}](${catalogLink(file)})`
       : `${label}（缓存缺失）`;
     lines.push(
       `| ${link} | ${escapeCatalogText(document.kb_id)} | ${escapeCatalogText(document.doc_id)} | ${document.digest.slice(0, 12)} |`,
     );
-  }
-  const older = [...available].filter((file) => !indexed.has(file)).sort();
-  if (older.length) {
-    const names = new Map(
-      current.map((document) => [
-        `document:${document.kb_id}:${document.doc_id}`,
-        document.displayName,
-      ]),
-    );
-    lines.push(
-      "",
-      "## 索引外的缓存文件",
-      "",
-      "历史版本使用可匹配的当前文档名称。对应版本可通过任务回执核对。",
-      "",
-    );
-    for (const file of older) {
-      const historical = index.history?.[`${PATHS.CONTEXTDB_CACHE}/${file}`];
-      const key = historical
-        ? documentKey(historical)
-        : file.endsWith(".json")
-          ? readCatalogCacheKey(path.join(directory, file))
-          : undefined;
-      const name = historical?.name ?? (key ? names.get(key) : undefined);
-      const label = name
-        ? `${escapeCatalogText(name)}（${(historical?.digest ?? file).slice(0, 12)}）`
-        : escapeCatalogText(file);
-      lines.push(`- [${label}](${catalogLink(file)})`);
-    }
   }
   return lines.join("\n") + "\n";
 }
@@ -227,6 +184,41 @@ function escapeCatalogText(text: string): string {
     );
 }
 
+/** 串行化同一工作区的同步和回收，避免较早发出的请求覆盖较新的版本。 */
+export function withCacheLock<T>(
+  cwd: string,
+  action: () => Promise<T> | T,
+): Promise<T> {
+  return withLock(path.join(getContextDbCacheDir(cwd), ".sync.lock"), action, {
+    maxWaitMs: 60_000,
+    retryIntervalMs: 100,
+  });
+}
+
+/** 批量写入发生异常时恢复本次改动的正文、索引和任务记录。 */
+export function cacheTransaction<T>(
+  action: (backup: (file: string) => void) => T,
+): T {
+  const previous = new Map<string, Buffer | null>();
+  function backup(file: string): void {
+    if (previous.has(file)) return;
+    const stat = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (stat && !stat.isFile())
+      throw new Error("Invalid ContextDB file: " + file);
+    previous.set(file, stat ? fs.readFileSync(file) : null);
+  }
+  try {
+    return action(backup);
+  } catch (error) {
+    for (const [file, value] of [...previous].reverse()) {
+      if (value === null) fs.rmSync(file, { force: true });
+      else if (!fs.existsSync(file) || !value.equals(fs.readFileSync(file)))
+        writeFileAtomic(file, value);
+    }
+    throw error;
+  }
+}
+
 export function cacheDocument(
   cwd: string,
   input: {
@@ -238,32 +230,40 @@ export function cacheDocument(
     digest?: string;
     updated_at?: string;
   },
+  backup?: (file: string) => void,
+  index = loadCacheIndex(cwd),
 ): ContextDbCacheDocument {
   const digest = digestJson(input.value);
   const kb_id = requireText(input.kb_id, "kb_id");
   const doc_id = requireText(input.doc_id, "doc_id");
   const key = documentKey({ kb_id, doc_id });
-  const index = loadCacheIndex(cwd);
-  const previous = [
-    index.documents[cacheKey(kb_id, doc_id)],
-    ...Object.values(index.history ?? {}),
-  ].find(
-    (document) => document?.digest === digest && documentKey(document) === key,
+  const previous = index.documents[cacheKey(kb_id, doc_id)];
+  const name = input.name ?? previous?.name;
+  const markdown = encodeMarkdownCache(input.value);
+  const file = chooseCachePath(
+    cwd,
+    kb_id,
+    name ?? doc_id,
+    key,
+    digest,
+    markdown ? "md" : "json",
+    previous,
   );
-  const markdown =
-    previous && !previous.markdown ? null : encodeMarkdownCache(input.value);
-  if (previous?.markdown && !markdown)
-    throw new Error("Cannot encode indexed ContextDB Markdown cache");
-  const file = previous
-    ? storedCachePath(cwd, previous)
-    : chooseCachePath(
-        cwd,
-        kb_id,
-        input.name ?? doc_id,
-        key,
-        digest,
-        markdown ? "md" : "json",
-      );
+  const relative = path.relative(cwd, file).split(path.sep).join("/");
+  if (previous?.file === relative && previous.digest === digest) {
+    try {
+      if (readCachedDocument(cwd, previous) !== null) {
+        return {
+          ...previous,
+          ...(name ? { name } : {}),
+          required: input.required ?? previous.required,
+        };
+      }
+    } catch {
+      // 云端已成功返回完整正文，可以修复损坏的本地缓存。
+    }
+  }
+  backup?.(file);
   if (markdown) {
     fs.mkdirSync(path.dirname(file), { recursive: true });
     writeFileAtomic(file, markdown.body);
@@ -274,13 +274,12 @@ export function cacheDocument(
       input.value as Parameters<typeof writeKnowledgeCache>[2],
     );
   }
-  const name = input.name ?? previous?.name;
   const document: ContextDbCacheDocument = {
     kb_id,
     doc_id,
     ...(name ? { name } : {}),
     digest,
-    file: path.relative(cwd, file).split(path.sep).join("/"),
+    file: relative,
     ...(markdown ? { markdown: markdown.layout } : {}),
     required: input.required ?? false,
     updated_at: input.updated_at ?? new Date().toISOString(),
@@ -311,6 +310,21 @@ function safeSegment(value: string, fallback: string): string {
     : result;
 }
 
+function cacheLocation(
+  cwd: string,
+  kb: string,
+  title: string,
+): { directory: string; name: string } {
+  const name = safeSegment(
+    title.trim().replace(/\.(?:md|markdown|json|txt)$/iu, ""),
+    "文档",
+  );
+  const cleaned = safeSegment(kb, "知识库");
+  const kbDir =
+    cleaned === kb ? cleaned : cleaned + "--" + digestJson(kb).slice(0, 12);
+  return { directory: path.join(getContextDbCacheDir(cwd), kbDir), name };
+}
+
 function chooseCachePath(
   cwd: string,
   kb: string,
@@ -318,6 +332,7 @@ function chooseCachePath(
   key: string,
   digest: string,
   extension: "json" | "md",
+  previous?: ContextDbCacheDocument,
 ): string {
   const legacy = getContextDbCacheFile(cwd, digest);
   if (
@@ -326,38 +341,33 @@ function chooseCachePath(
     readCatalogCacheKey(legacy) === key
   )
     return legacy;
-  const name = safeSegment(
-    title.trim().replace(/\.(?:md|markdown|json|txt)$/iu, ""),
-    "文档",
-  );
-  const cleaned = safeSegment(kb, "知识库");
-  const kbDir =
-    cleaned === kb ? cleaned : `${cleaned}--${digestJson(kb).slice(0, 12)}`;
-  const directory = path.join(getContextDbCacheDir(cwd), kbDir);
+  const { directory, name } = cacheLocation(cwd, kb, title);
   const info = fs.lstatSync(directory, { throwIfNoEntry: false });
   if (info && !info.isDirectory())
     throw new Error(`Invalid ContextDB cache directory: ${directory}`);
   const contenders = [name, `${name}--${digestJson(key).slice(0, 12)}`];
   for (const stem of contenders) {
-    for (let size = 12; size <= 64; size += 4) {
-      const file = path.join(
-        directory,
-        `${stem}--${digest.slice(0, size)}.${extension}`,
-      );
-      const existing = fs.lstatSync(file, { throwIfNoEntry: false });
-      if (!existing) return file;
-      if (
-        extension === "md" ||
-        !existing.isFile() ||
-        readCatalogCacheKey(file) !== key
-      )
-        continue;
-      try {
-        const body = readKnowledgeCache(file, key);
-        if (body !== null && digestJson(body) === digest) return file;
-      } catch {
-        // An unindexed existing file may belong to a different version.
-      }
+    const leaf =
+      extension === "md"
+        ? stem + ".md"
+        : stem + "--" + digest.slice(0, 12) + ".json";
+    const file = path.join(directory, leaf);
+    const existing = fs.lstatSync(file, { throwIfNoEntry: false });
+    if (!existing) return file;
+    if (
+      previous &&
+      existing.isFile() &&
+      documentKey(previous) === key &&
+      storedCachePath(cwd, previous) === file
+    )
+      return file;
+    if (
+      extension === "json" &&
+      existing.isFile() &&
+      readCatalogCacheKey(file) === key
+    ) {
+      const body = readKnowledgeCache(file, key);
+      if (body !== null && digestJson(body) === digest) return file;
     }
   }
   throw new Error("No available ContextDB cache path for " + key);
@@ -375,12 +385,24 @@ function storedCachePath(
   const extension = document.markdown ? "md" : "json";
   const isLegacy =
     extension === "json" && relative === `${document.digest}.json`;
+  const { directory, name } = cacheLocation(
+    cwd,
+    document.kb_id,
+    document.name ?? document.doc_id,
+  );
+  const stable =
+    extension === "md" &&
+    path.dirname(file) === directory &&
+    [
+      name + ".md",
+      name + "--" + digestJson(documentKey(document)).slice(0, 12) + ".md",
+    ].includes(path.basename(file));
   const isNamed =
     !path.isAbsolute(relative) &&
     segments.length === 2 &&
     segments[0] !== ".." &&
-    suffix?.[2] === extension &&
-    document.digest.startsWith(suffix[1]);
+    (stable ||
+      (suffix?.[2] === extension && document.digest.startsWith(suffix[1])));
   const parent = isNamed
     ? fs.lstatSync(path.dirname(file), { throwIfNoEntry: false })
     : undefined;
@@ -466,6 +488,7 @@ export function getCacheStatus(
   return { current_snapshot_id: index.current_snapshot_id, entries, status };
 }
 
+/** 每个知识库仅在拿到完整清单时回收远端已删除的文档，部分同步只更新指定条目。 */
 export function applyCacheSync(
   cwd: string,
   taskPins: KnowledgeCachePinsDocument,
@@ -474,36 +497,68 @@ export function applyCacheSync(
     current_snapshot_id: string | null;
     content_hash: string | null;
     updated_at?: string;
+    fullKnowledgeBase?: string;
+    taskKeys?: Set<string>;
   },
+  backup?: (file: string) => void,
 ): void {
   const index = loadCacheIndex(cwd);
-  const currentFiles = new Set(documents.map((document) => document.file));
+  const previous = [
+    ...Object.values(index.documents),
+    ...Object.values(index.history ?? {}),
+  ];
+  const original = digestJson(index);
+  if (metadata.fullKnowledgeBase) {
+    index.documents = Object.fromEntries(
+      Object.entries(index.documents).filter(
+        ([, document]) => document.kb_id !== metadata.fullKnowledgeBase,
+      ),
+    );
+  }
   for (const document of documents) {
     const key = cacheKey(document.kb_id, document.doc_id);
-    const previous = index.documents[key];
-    if (previous && previous.file !== document.file) {
-      index.history ??= {};
-      index.history[previous.file] = previous;
-    }
     index.documents[key] = document;
-    const pin: ContextDbPin = {
+    if (metadata.taskKeys && !metadata.taskKeys.has(key)) continue;
+    taskPins.pins[key] = {
       kb_id: document.kb_id,
       doc_id: document.doc_id,
       digest: document.digest,
       required: document.required,
       snapshot_id: metadata.current_snapshot_id,
     };
-    taskPins.pins[key] = pin;
-  }
-  if (index.history) {
-    index.history = Object.fromEntries(
-      Object.entries(index.history).filter(([file]) => !currentFiles.has(file)),
-    );
   }
   index.current_snapshot_id = metadata.current_snapshot_id;
   index.content_hash = metadata.content_hash;
+  delete index.history;
+  if (
+    original === digestJson(index) &&
+    fs.existsSync(path.join(getContextDbCacheDir(cwd), "目录.md"))
+  )
+    return;
   index.updated_at = metadata.updated_at ?? new Date().toISOString();
+  const live = new Set(Object.values(index.documents).map((doc) => doc.file));
+  for (const document of previous) {
+    if (!live.has(document.file)) removeCacheFile(cwd, document, backup);
+  }
   writeCacheIndex(cwd, index);
+}
+
+/** 只清理索引登记且正文仍能通过完整性校验的文件，保护用户放入的同名文件。 */
+function removeCacheFile(
+  cwd: string,
+  document: ContextDbCacheDocument,
+  backup?: (file: string) => void,
+): boolean {
+  const file = storedCachePath(cwd, document);
+  if (!fs.existsSync(file)) return false;
+  try {
+    if (readCachedDocument(cwd, document) === null) return false;
+  } catch {
+    return false;
+  }
+  backup?.(file);
+  fs.rmSync(file, { force: true });
+  return true;
 }
 
 export function cacheKey(kbId: string, docId: string): string {
@@ -524,32 +579,32 @@ export function gcContextDbCache(
   collectReferencedDigests(root, referenced);
   const removed = new Set<string>();
   const retained = new Set<string>();
-  for (const section of ["documents", "history"] as const) {
-    const group = index[section];
-    if (!group) continue;
-    const remaining = new Map(Object.entries(group));
-    for (const [key, document] of Object.entries(group)) {
+  const currentFiles = new Set(
+    Object.values(index.documents).map((doc) => doc.file),
+  );
+  cacheTransaction((backup) => {
+    backup(getContextDbCacheIndexPath(cwd));
+    const remaining = new Map(Object.entries(index.documents));
+    for (const [key, document] of remaining) {
       if (referenced.has(document.digest)) {
         retained.add(document.digest);
         continue;
       }
-      const file = storedCachePath(cwd, document);
-      if (fs.existsSync(file)) {
-        // Verify ownership before deleting even if the index points to it.
-        try {
-          if (readCachedDocument(cwd, document) === null) continue;
-        } catch {
-          retained.add(document.digest);
-          continue;
-        }
-        fs.rmSync(file, { force: true });
-        removed.add(document.digest);
+      if (removeCacheFile(cwd, document, backup)) removed.add(document.digest);
+      else if (fs.existsSync(storedCachePath(cwd, document))) {
+        retained.add(document.digest);
+        continue;
       }
       remaining.delete(key);
     }
-    index[section] = Object.fromEntries(remaining);
-  }
-  writeCacheIndex(cwd, index);
+    index.documents = Object.fromEntries(remaining);
+    for (const document of Object.values(index.history ?? {})) {
+      if (currentFiles.has(document.file)) continue;
+      if (removeCacheFile(cwd, document, backup)) removed.add(document.digest);
+    }
+    delete index.history;
+    writeCacheIndex(cwd, index);
+  });
   return { removed: [...removed], retained: [...retained] };
 }
 
@@ -568,12 +623,6 @@ function collectReferencedDigests(
     if (entry.name === FILE_NAMES.KNOWLEDGE_CACHE_PINS) {
       const pins = loadPins(full);
       for (const pin of Object.values(pins?.pins ?? {})) output.add(pin.digest);
-    } else if (entry.name === FILE_NAMES.KNOWLEDGE_RECEIPTS) {
-      for (const receipt of loadKnowledgeReceiptsFile(full)?.receipts ?? []) {
-        for (const source of receipt.sources) {
-          if (source.cache_file && source.digest) output.add(source.digest);
-        }
-      }
     }
   }
 }

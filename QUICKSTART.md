@@ -143,7 +143,7 @@ bscf context sync --ensure --task "<任务路径>" --json
 bscf context check --task "<任务路径>" --json
 ```
 
-打开 `entries[].file` 中与任务相关的规范。已使用 ContextDB 的团队可以直接进入第 5 步。
+打开 `entries[].file` 中与任务相关的规范。同步会比对远端版本并更新项目内的单份正文。若提示 `offline_reuse`，可先用本地缓存开发，联网后执行最终验收。已使用 ContextDB 的团队可以直接进入第 5 步。
 
 ### 让 Codex 加载项目上下文
 

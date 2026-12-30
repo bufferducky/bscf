@@ -12,21 +12,27 @@ import {
   searchKnowledge,
   validatePolicyBundleForUse,
   type ContextDbDocumentSource,
+  type PolicyBundle,
   type KnowledgeSearchRequest,
 } from "@baisui/bscf-core/contextdb";
 import { Command } from "commander";
 import { DIR_NAMES, FILE_NAMES, PATHS } from "../constants/paths.js";
 import {
   applyCacheSync,
+  cacheTransaction,
+  withCacheLock,
+  getContextDbCacheIndexPath,
+  cacheKey,
   cacheDocument,
   gcContextDbCache,
   loadCacheIndex,
   readCachedDocument,
   getCacheStatus,
-  type ContextDbCacheDocument,
 } from "../utils/contextdb-cache.js";
 import {
   digestReceipts,
+  loadContextState,
+  updateOfflineState,
   initializeTaskContextState,
   loadKnowledgeReceiptsFile,
   loadPins,
@@ -62,7 +68,6 @@ export interface ContextSearchCommandOptions extends ContextCommandOptions {
 }
 
 interface SyncDocumentInput {
-  cached?: ContextDbCacheDocument;
   name?: string;
   kb_id: string;
   doc_id: string;
@@ -129,7 +134,7 @@ export function registerContextCommand(program: Command): void {
     .description("Synchronize ContextDB documents into the project cache")
     .option(
       "--ensure",
-      "Reuse a complete project policy binding or sync it before work",
+      "Check the latest document list, reusing a verified cache when offline",
     )
     .option("--task <dir>", "Task directory, relative to the project root")
     .option(
@@ -149,6 +154,10 @@ export function registerContextCommand(program: Command): void {
     .action(async (options: ContextCommandOptions) => {
       try {
         const result = await syncContext(options);
+        if (result.offline_reuse)
+          console.warn(
+            "ContextDB offline: using the last verified local cache. Verification requires a live version check.",
+          );
         printResult(result, options.json);
       } catch (error) {
         reportCommandError(error);
@@ -161,9 +170,10 @@ export function registerContextCommand(program: Command): void {
     .command("gc")
     .description("Remove unreferenced ContextDB document cache files")
     .option("--json", "Output machine-readable JSON")
-    .action((options: ContextCommandOptions) => {
+    .action(async (options: ContextCommandOptions) => {
       try {
-        const result = gcContextDbCache(process.cwd());
+        const cwd = process.cwd();
+        const result = await withCacheLock(cwd, () => gcContextDbCache(cwd));
         printResult(result, options.json);
       } catch (error) {
         reportCommandError(error);
@@ -218,6 +228,14 @@ export async function syncContext(
   options: ContextCommandOptions,
   cwd = process.cwd(),
 ): Promise<Record<string, unknown>> {
+  return withCacheLock(cwd, () => syncLocked(options, cwd));
+}
+
+/** 先校验云端清单、完整分片和策略，再发布缓存与任务绑定。 */
+async function syncLocked(
+  options: ContextCommandOptions,
+  cwd: string,
+): Promise<Record<string, unknown>> {
   const taskDir = resolveTaskDir(cwd, options.task);
   const taskJsonPath = path.join(taskDir, FILE_NAMES.TASK_JSON);
   const taskId = readTaskId(taskJsonPath);
@@ -225,29 +243,41 @@ export async function syncContext(
   if (options.ensure && !binding)
     return { task: taskDir, status: "not_applicable" };
   const statePaths = initializeTaskContextState(taskDir, taskId);
-  if (options.ensure) {
-    try {
-      const current = requireBoundPolicy(cwd, taskDir);
-      if (!current) return { task: taskDir, status: "not_applicable" };
-      return {
-        task: taskDir,
-        status: "current",
-        policy_digest: current.digest,
-        rules: current.rules.map((rule) => rule.id),
-      };
-    } catch {
-      // 首次绑定、旧任务缺少规则或本地缓存损坏，都从同一知识库补齐。
-    }
-  }
-  const manifest =
-    binding && !options.manifest && !process.env.BSCF_CONTEXTDB_MANIFEST
-      ? await readRemoteManifest(binding.knowledge_base)
+  const remote =
+    binding && !options.manifest && !process.env.BSCF_CONTEXTDB_MANIFEST;
+  let manifest: SyncManifest;
+  try {
+    manifest = remote
+      ? await readRemoteManifest(cwd, binding.knowledge_base)
       : await loadSyncManifest(
           cwd,
           options.manifest,
           options.policy,
           options.policyDoc ?? options.policy_doc,
         );
+  } catch (error) {
+    if (!remote || !options.ensure || !(error instanceof ProviderUnavailable))
+      throw error;
+    const current = requireBoundPolicy(cwd, taskDir);
+    if (
+      !current ||
+      checkContextFreshness({ task: taskDir }, cwd).status !== "current"
+    )
+      throw error;
+    updateOfflineState(
+      statePaths.contextState,
+      true,
+      "ContextDB unavailable, using verified local cache",
+    );
+    return {
+      task: taskDir,
+      status: "current",
+      offline_reuse: true,
+      policy_digest: current.digest,
+      rules: current.rules.map((rule) => rule.id),
+    };
+  }
+  const excluded = new Set<string>();
   const parsedManifestPolicy = manifest.policy
     ? validatePolicyBundleForUse(policyBundleSchema.parse(manifest.policy))
     : null;
@@ -260,6 +290,7 @@ export async function syncContext(
             value: document.value,
           })) satisfies PolicyDocument[],
           binding.policy_bundle,
+          excluded,
         )
       : null);
   if (
@@ -276,87 +307,188 @@ export async function syncContext(
       `No ContextDB Policy bundle found in knowledge base '${binding.knowledge_base}'`,
     );
   }
-  const documents: ContextDbCacheDocument[] = [];
-  for (const input of manifest.documents) {
-    const cached = input.cached ?? cacheDocument(cwd, input);
-    documents.push(input.name ? { ...cached, name: input.name } : cached);
-  }
-  const pins =
-    loadPins(statePaths.pins) ??
-    ({
-      schema_version: 1 as const,
-      pins: {},
-    } satisfies KnowledgeCachePinsDocument);
-  if (binding) {
-    pins.pins = Object.fromEntries(
-      Object.entries(pins.pins).filter(
-        ([, pin]) => pin.kb_id !== binding.knowledge_base,
-      ),
+  return cacheTransaction((backup) => {
+    const index = loadCacheIndex(cwd);
+    const keys = new Set<string>();
+    const documents = manifest.documents.map((input) => {
+      const key = cacheKey(input.kb_id, input.doc_id);
+      if (keys.has(key))
+        throw new Error("Duplicate ContextDB document: " + key);
+      keys.add(key);
+      return cacheDocument(cwd, input, backup, index);
+    });
+    const selected = documents.filter((doc) => !excluded.has(doc.doc_id));
+    const taskKeys = new Set(
+      selected.map((doc) => cacheKey(doc.kb_id, doc.doc_id)),
     );
-  }
-  applyCacheSync(cwd, pins, documents, {
-    current_snapshot_id: manifest.snapshot_id ?? null,
-    content_hash: manifest.content_hash ?? null,
-    updated_at: manifest.updated_at,
-  });
-  writePins(statePaths.pins, pins);
-  if (policy) {
-    updateContextPolicy(
-      statePaths.contextState,
-      policy,
-      binding
-        ? {
-            knowledge_base: binding.knowledge_base,
-            policy_bundle: policy.bundle_id,
-          }
-        : undefined,
+    const previousPins = loadPins(statePaths.pins);
+    const pins =
+      structuredClone(previousPins) ??
+      ({
+        schema_version: 1 as const,
+        pins: {},
+      } satisfies KnowledgeCachePinsDocument);
+    if (binding) {
+      pins.pins = Object.fromEntries(
+        Object.entries(pins.pins).filter(
+          ([, pin]) => pin.kb_id !== binding.knowledge_base,
+        ),
+      );
+    }
+    backup(getContextDbCacheIndexPath(cwd));
+    const catalog = path.join(
+      path.dirname(getContextDbCacheIndexPath(cwd)),
+      "目录.md",
     );
-  }
+    if (!fs.existsSync(catalog) || fs.lstatSync(catalog).isFile())
+      backup(catalog);
+    applyCacheSync(
+      cwd,
+      pins,
+      documents,
+      {
+        current_snapshot_id: manifest.snapshot_id ?? null,
+        content_hash: manifest.content_hash ?? null,
+        updated_at: manifest.updated_at,
+        fullKnowledgeBase: remote ? binding.knowledge_base : undefined,
+        taskKeys,
+      },
+      backup,
+    );
 
-  const sourceDocuments: ContextDbDocumentSource[] = documents.map(
-    (document, index) => ({
-      kb_id: document.kb_id,
-      doc_id: document.doc_id,
-      fragment_index: null,
-      document_summary:
-        manifest.documents[index]?.name ??
-        `${document.kb_id}/${document.doc_id}`,
-      excerpt_summary: null,
-      cache_file: document.file,
-      digest: document.digest,
-    }),
+    const existingReceipts = loadKnowledgeReceiptsFile(statePaths.receipts);
+    const latest = [...(existingReceipts?.receipts ?? [])]
+      .reverse()
+      .find((receipt) => receipt.rule_id === "contextdb.sync");
+    if (
+      policy &&
+      binding &&
+      latest &&
+      previousPins &&
+      sameTaskSources(latest.sources, taskKeys, previousPins, pins) &&
+      hasCurrentPolicy(cwd, taskDir, policy)
+    ) {
+      if (loadContextState(statePaths.contextState)?.offline.cache_only)
+        updateOfflineState(statePaths.contextState, false, null);
+      return {
+        task: taskDir,
+        status: "current",
+        documents: selected.length,
+        policy_digest: policy.digest,
+        rules: policy.rules.map((rule) => rule.id),
+      };
+    }
+    for (const file of [
+      statePaths.pins,
+      statePaths.contextState,
+      statePaths.receipts,
+    ])
+      backup(file);
+    writePins(statePaths.pins, pins);
+    if (policy) {
+      updateContextPolicy(
+        statePaths.contextState,
+        policy,
+        binding
+          ? {
+              knowledge_base: binding.knowledge_base,
+              policy_bundle: policy.bundle_id,
+            }
+          : undefined,
+      );
+    }
+
+    const sourceDocuments: ContextDbDocumentSource[] = selected.map(
+      (document) => ({
+        kb_id: document.kb_id,
+        doc_id: document.doc_id,
+        fragment_index: null,
+        document_summary:
+          document.name ?? `${document.kb_id}/${document.doc_id}`,
+        excerpt_summary: null,
+        cache_file: null,
+        digest: document.digest,
+      }),
+    );
+    const receipt = {
+      stage: "planning" as const,
+      query: "context sync",
+      bases: [...new Set(selected.map((document) => document.kb_id))],
+      status: selected.length > 0 ? ("hit" as const) : ("empty" as const),
+      time: new Date().toISOString(),
+      on_error: "block" as const,
+      rule_id: "contextdb.sync",
+      sources: sourceDocuments,
+      coverage: manifest.coverage ?? "selected",
+    };
+    const nextReceipts = appendKnowledgeReceipt(statePaths.receipts, receipt);
+    updateContextKnowledge(
+      statePaths.contextState,
+      digestReceipts(nextReceipts),
+      digestJson({
+        task_id: taskId,
+        documents: selected.map((document) => document.digest),
+      }),
+    );
+    return {
+      task: path.relative(cwd, taskDir).split(path.sep).join("/"),
+      snapshot_id: manifest.snapshot_id ?? null,
+      content_hash: manifest.content_hash ?? null,
+      documents: selected.length,
+      policy_digest: policy?.digest ?? null,
+      rules: policy?.rules.map((rule) => rule.id),
+      receipts_before: existingReceipts?.receipts.length ?? 0,
+      receipts_after: nextReceipts.receipts.length,
+    };
+  });
+}
+
+/** 忽略清单顺序、同步时间和其他规则包的快照变动，保留本任务仍然有效的检查证据。 */
+function sameTaskSources(
+  sources: ContextDbDocumentSource[],
+  taskKeys: Set<string>,
+  previous: KnowledgeCachePinsDocument,
+  next: KnowledgeCachePinsDocument,
+): boolean {
+  if (
+    sources.length !== taskKeys.size ||
+    Object.keys(previous.pins).length !== Object.keys(next.pins).length
+  )
+    return false;
+  const digests = new Map(
+    sources.map((source) => [
+      cacheKey(source.kb_id, source.doc_id),
+      source.digest,
+    ]),
   );
-  const existingReceipts = loadKnowledgeReceiptsFile(statePaths.receipts);
-  const receipt = {
-    stage: "planning" as const,
-    query: "context sync",
-    bases: [...new Set(documents.map((document) => document.kb_id))],
-    status: documents.length > 0 ? ("hit" as const) : ("empty" as const),
-    time: new Date().toISOString(),
-    on_error: "block" as const,
-    rule_id: "contextdb.sync",
-    sources: sourceDocuments,
-    coverage: manifest.coverage ?? "selected",
-  };
-  const nextReceipts = appendKnowledgeReceipt(statePaths.receipts, receipt);
-  updateContextKnowledge(
-    statePaths.contextState,
-    digestReceipts(nextReceipts),
-    digestJson({
-      task_id: taskId,
-      documents: documents.map((document) => document.digest),
-    }),
-  );
-  return {
-    task: path.relative(cwd, taskDir).split(path.sep).join("/"),
-    snapshot_id: manifest.snapshot_id ?? null,
-    content_hash: manifest.content_hash ?? null,
-    documents: documents.length,
-    policy_digest: policy?.digest ?? null,
-    rules: policy?.rules.map((rule) => rule.id),
-    receipts_before: existingReceipts?.receipts.length ?? 0,
-    receipts_after: nextReceipts.receipts.length,
-  };
+  for (const key of taskKeys) {
+    const pin = next.pins[key];
+    if (
+      !pin ||
+      digests.get(key) !== pin.digest ||
+      previous.pins[key]?.digest !== pin.digest ||
+      previous.pins[key]?.required !== pin.required
+    )
+      return false;
+  }
+  return true;
+}
+
+function hasCurrentPolicy(
+  cwd: string,
+  taskDir: string,
+  policy: PolicyBundle,
+): boolean {
+  try {
+    const previous = requireBoundPolicy(cwd, taskDir);
+    return (
+      previous?.digest === policy.digest &&
+      previous.bundle_id === policy.bundle_id
+    );
+  } catch {
+    // 任务绑定缺失或损坏时，用本次已校验的清单重建。
+    return false;
+  }
 }
 
 export async function searchContext(
@@ -470,7 +602,7 @@ async function loadSyncManifest(
     );
   }
   return await withPolicy(
-    await readRemoteManifest(kb),
+    await readRemoteManifest(cwd, kb),
     cwd,
     policyPath,
     policyDocs,
@@ -544,7 +676,10 @@ function configuredPolicyDocuments(explicit?: string[]): string[] {
   return [...new Set(values)];
 }
 
-async function readRemoteManifest(kb: string): Promise<SyncManifest> {
+async function readRemoteManifest(
+  cwd: string,
+  kb: string,
+): Promise<SyncManifest> {
   const list = await runCtxdb([
     "kb",
     "documents-list",
@@ -552,9 +687,9 @@ async function readRemoteManifest(kb: string): Promise<SyncManifest> {
     "--json",
   ]);
   const rawDocuments = extractArray(list, ["documents", "items", "data"]);
-  const cwd = process.cwd();
   const index = loadCacheIndex(cwd);
   const documents: SyncDocumentInput[] = [];
+  const documentIds = new Set<string>();
   const count = numberValue(
     list && typeof list === "object" && "count" in list ? list.count : null,
   );
@@ -563,13 +698,16 @@ async function readRemoteManifest(kb: string): Promise<SyncManifest> {
   for (const raw of rawDocuments) {
     const item = asObject(raw, "ContextDB document");
     const docId = stringValue(item.id) ?? stringValue(item.doc_id);
-    if (!docId || documents.some((doc) => doc.doc_id === docId))
+    if (!docId || documentIds.has(docId))
       throw new Error("Missing or duplicate ContextDB document ID");
+    documentIds.add(docId);
+    const cached = index.documents[kb + "/" + docId];
+    // 新稿待审期间不参与同步。已知的文档若进入待审，保留上次缓存并报告无法核对发布版本。
+    if (item.ingest_status === "pending_review" && !cached) continue;
     const name = stringValue(item.name);
     if (item.ingest_status && item.ingest_status !== "succeeded")
       throw new Error("ContextDB document is not ready: " + docId);
     const hash = remoteDigest(item.content_hash, "document content_hash");
-    const cached = index.documents[kb + "/" + docId];
     if (hash && cached) {
       try {
         const value = readCachedDocument(cwd, cached) as Record<
@@ -583,7 +721,14 @@ async function readRemoteManifest(kb: string): Promise<SyncManifest> {
           digestJson(value.metadata ?? null) ===
             digestJson(item.metadata ?? null)
         ) {
-          documents.push({ kb_id: kb, doc_id: docId, value, cached, name });
+          documents.push({
+            kb_id: kb,
+            doc_id: docId,
+            value,
+            name,
+            required: true,
+            updated_at: cached.updated_at,
+          });
           continue;
         }
       } catch {
@@ -801,6 +946,8 @@ function numberValue(input: unknown): number | null {
     : null;
 }
 
+class ProviderUnavailable extends Error {}
+
 async function runCtxdb(
   args: string[],
   signal?: AbortSignal,
@@ -810,6 +957,10 @@ async function runCtxdb(
     maxBuffer: 10 * 1024 * 1024,
     timeout: 30_000,
     signal,
+  }).catch((cause: unknown) => {
+    throw new ProviderUnavailable(
+      cause instanceof Error ? cause.message : String(cause),
+    );
   });
   try {
     return JSON.parse(result.stdout) as unknown;
