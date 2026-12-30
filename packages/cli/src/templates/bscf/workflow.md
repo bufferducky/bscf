@@ -46,7 +46,7 @@ Every task has its own directory under `.bscf/tasks/{MM-DD-name}/` holding `task
 
 ```bash
 # Task lifecycle
-python3 ./.bscf/scripts/task.py create "<中文任务名>" [--parent <dir>]
+python3 ./.bscf/scripts/task.py create "<中文任务名>" --description "<一句话摘要>" [--parent <dir>]
 python3 ./.bscf/scripts/task.py start <name>          # set active task (session-scoped when available)
 python3 ./.bscf/scripts/task.py current --source      # show active task and source
 python3 ./.bscf/scripts/task.py finish                # clear active task (triggers after_finish hooks)
@@ -195,7 +195,7 @@ Use a parent task when one user request contains several independently verifiabl
 
 Use child tasks for deliverables that can be planned, implemented, checked, and archived independently. Parent/child structure is not a dependency system: if one child must wait for another, write that ordering in the child `prd.md` / `implement.md` and keep each child's acceptance criteria testable.
 
-Create new children with `task.py create "<中文任务名>" --parent <parent-dir>`. Link existing tasks with `task.py add-subtask <parent> <child>`, and unlink mistakes with `task.py remove-subtask <parent> <child>`.
+Create new children with `task.py create "<中文任务名>" --description "<一句话摘要>" --parent <parent-dir>`. Link existing tasks with `task.py add-subtask <parent> <child>`, and unlink mistakes with `task.py remove-subtask <parent> <child>`.
 
 <!-- Per-turn breadcrumb: shown when there is no active task (before Phase 1) -->
 
@@ -352,7 +352,7 @@ Goal: create a task when the request needs BSCF planning, then produce the plann
 Create the task directory only after task-creation consent. The command sets status to `planning`, writes `task.json`, creates a default `prd.md`, and auto-targets the new task when session identity is available:
 
 ```bash
-python3 ./.bscf/scripts/task.py create "<中文任务名>"
+python3 ./.bscf/scripts/task.py create "<中文任务名>" --description "<一句话摘要>"
 ```
 
 使用简短中文任务名。已知云效工作项或 Bug 展示编号时放在标题开头，如 `DEMO-123 商家查单核销`，未知时省略。创建脚本自动添加 MM-DD 日期。

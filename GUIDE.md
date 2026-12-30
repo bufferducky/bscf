@@ -67,7 +67,7 @@ flowchart TD
 parent_task=".bscf/tasks/实际父任务目录"
 python3 ./.bscf/scripts/task.py create "实现列表状态筛选接口" \
   --description "定义状态筛选参数与默认行为，并验证匹配和清空场景" \
-  --slug list-status-api --package api --parent "$parent_task" --no-start
+  --package api --parent "$parent_task" --no-start
 ```
 
 建完后用 `task.py list` 核对层级。父子关系用于呈现交付范围和进度，接口确认、前端接入、联合验收等顺序写进父任务的实施计划。
@@ -86,11 +86,10 @@ python3 ./.bscf/scripts/task.py create "实现列表状态筛选接口" \
 | 查看哪几个月有归档及任务数量 | `python3 ./.bscf/scripts/task.py list-archive` |
 | 查看某月归档的具体任务名 | `python3 ./.bscf/scripts/task.py list-archive 2026-12` |
 
-手动创建任务时，提供可交付结果的描述。`--slug` 只写名称，日期由脚本加在目录名前。使用 `--no-start` 可先创建规划任务，再在需要的会话中激活。
+创建任务时填写简短中文标题和交付描述。脚本自动生成 `MM-DD-中文任务名`。如果标题中有云效工作项编号，例如 `DEMO-123 补充项目测试说明`，目录名为 `MM-DD-DEMO-123-补充项目测试说明`。使用 `--no-start` 可先创建规划任务，再在需要的会话中激活。
 
 ```sh
 python3 ./.bscf/scripts/task.py create "补充项目测试说明" \
-  --slug docs-test-command \
   --description "在 README 写明测试执行目录和命令，并核对运行结果" \
   --no-start
 ```

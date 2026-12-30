@@ -100,8 +100,7 @@ Use when:
 #### Step 1: Create Task Directory
 
 ```bash
-# title is task description, --slug for task directory name
-TASK_DIR=$(python3 ./.bscf/scripts/task.py create "<title>" --description "<one-line summary>" --slug <task-name>)
+TASK_DIR=$(python3 ./.bscf/scripts/task.py create "<中文任务名>" --description "<一句话摘要>")
 ```
 
 #### Step 2: Configure Task

@@ -59,7 +59,7 @@ Use child tasks for deliverables that can move through planning, implementation,
 Create new children with:
 
 ```bash
-python3 ./.bscf/scripts/task.py create "<child title>" --description "<one-line summary>" --slug <child-slug> --parent <parent-dir>
+python3 ./.bscf/scripts/task.py create "<中文子任务名>" --description "<一句话摘要>" --parent <parent-dir>
 ```
 
 Link or unlink existing tasks with:
@@ -106,7 +106,7 @@ Rules:
 ## Common Commands
 
 ```bash
-python3 ./.bscf/scripts/task.py create "<title>" --description "<one-line summary>" --slug <slug>
+python3 ./.bscf/scripts/task.py create "<中文任务名>" --description "<一句话摘要>"
 python3 ./.bscf/scripts/task.py start <task>
 python3 ./.bscf/scripts/task.py current --source
 python3 ./.bscf/scripts/task.py add-context <task> implement <file> <reason>
